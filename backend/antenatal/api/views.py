@@ -1,6 +1,9 @@
+from collections import Counter
+
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import APIException, ValidationError
@@ -119,6 +122,66 @@ class PregnancyViewSet(RecordViewSet):
     queryset = models.Pregnancy.objects.select_related("registration")
     serializer_class = serializers.PregnancySerializer
     filterset_fields = ["mother"]
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                "with_records",
+                OpenApiTypes.INT,
+                description="How many other records to delete with it: the total that the 409 reply gave",
+            )
+        ]
+    )
+    def destroy(self, request, *args, **kwargs):
+        """Delete a pregnancy. With other records on it, the reply is 409 and lists them, until you confirm how many."""
+        with transaction.atomic():
+            pregnancy = self.get_object()
+            models.Mother.objects.select_for_update().get(pk=pregnancy.mother_id)
+            *others, _ = records = services.with_records(pregnancy)
+            self._need(request, *{f"delete_{record._meta.model_name}" for record in records})
+            if others and request.query_params.get("with_records") != str(len(others)):
+                counts = Counter(str(record._meta.verbose_name) for record in others)
+                reply = {
+                    "detail": "This pregnancy has other records, which would be deleted with it.",
+                    "records": counts,
+                    "total": len(others),
+                }
+                return Response(reply, status=status.HTTP_409_CONFLICT)
+            for record in records:  # one by one, so that each is written to the audit trail
+                record.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @extend_schema(responses=serializers.ObstetricHistorySerializer)
+    @action(detail=True)
+    def history(self, request, pk=None):
+        """The obstetric history of this pregnancy: only the pregnancies before it."""
+        self._need(request, "view_pregnancy", "view_delivery", "view_baby")
+        return Response(self._history(self.get_object()))
+
+    @extend_schema(
+        request=serializers.PreviousPregnancySerializer, responses={201: serializers.ObstetricHistorySerializer}
+    )
+    @history.mapping.post
+    def add_history(self, request, pk=None):
+        """Add an earlier pregnancy, or complete one that is in the system. Saved in full or not at all."""
+        self._need(request, "add_pregnancy", "change_pregnancy", "add_delivery", "add_baby")
+        if "pregnancy" in request.data:
+            self._need(request, "change_delivery", "change_baby")
+        pregnancy = self.get_object()
+        context = {**self.get_serializer_context(), "pregnancy": pregnancy}
+        serializer = serializers.PreviousPregnancySerializer(data=request.data, context=context)
+        serializer.is_valid(raise_exception=True)
+        self._save(serializer)
+        pregnancy.refresh_from_db()  # its number may have moved up
+        return Response(self._history(pregnancy), status=status.HTTP_201_CREATED)
+
+    def _need(self, request, *names):
+        if not request.user.has_perms([f"antenatal.{name}" for name in names]):
+            self.permission_denied(request)
+
+    def _history(self, pregnancy):
+        data = services.obstetric_history(pregnancy)
+        return serializers.ObstetricHistorySerializer(data, context=self.get_serializer_context()).data
 
 
 class AntenatalRegistrationViewSet(RecordViewSet):

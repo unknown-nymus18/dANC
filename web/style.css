@@ -1,0 +1,69 @@
+:root {
+  --ink: #1d2b2a; --soft: #5a6b69; --line: #d5dedc; --page: #f3f6f5; --card: #fff;
+  --main: #0b665d; --bad: #a92a2a; --bad-bg: #fbeaea;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0 0 4rem; font: 16px/1.5 system-ui, sans-serif; color: var(--ink); background: var(--page); }
+a { color: var(--main); }
+h1 { font-size: 1.6rem; margin: 0; }
+h2 { font-size: 1.1rem; margin: 0; }
+h3 { font-size: 1rem; margin: 1rem 0 .25rem; }
+:focus-visible { outline: 3px solid #e0a030; outline-offset: 2px; }
+
+header { background: var(--main); color: #fff; padding: .75rem 1.5rem; display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; align-items: center; }
+header a { color: #fff; }
+.brand { font-weight: 700; text-decoration: none; }
+nav { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; align-items: center; flex: 1; }
+nav .who { margin-left: auto; }
+main { max-width: 1100px; margin: 0 auto; padding: 1.5rem; display: grid; gap: 1.25rem; }
+main > * { min-width: 0; }
+
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 1.1rem 1.25rem; }
+.narrow { width: 100%; max-width: 420px; margin: 2rem auto; }
+.head { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; margin-bottom: .75rem; }
+.row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; }
+.soft { color: var(--soft); }
+.small { font-size: .875rem; }
+.scroll { overflow-x: auto; }
+
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: .5rem .75rem .5rem 0; border-top: 1px solid var(--line); vertical-align: top; }
+th { font-size: .85rem; color: var(--soft); font-weight: 600; border-top: 0; }
+td.actions { text-align: right; white-space: nowrap; padding-right: 0; }
+
+dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .75rem 1.25rem; margin: 0; }
+dt { font-size: .85rem; color: var(--soft); }
+dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+
+button { font: inherit; padding: .4rem .9rem; border-radius: 6px; border: 1px solid var(--main); background: var(--main); color: #fff; cursor: pointer; }
+button.plain { background: transparent; color: var(--main); border-color: var(--line); }
+button.danger { background: transparent; color: var(--bad); border-color: var(--line); }
+button:disabled { opacity: .55; cursor: default; }
+header button.plain { color: #fff; }
+
+label { display: block; font-weight: 600; font-size: .9rem; }
+input, select, textarea { font: inherit; width: 100%; padding: .4rem .55rem; border: 1px solid #9fb0ad; border-radius: 6px; background: #fff; color: inherit; }
+input[type=checkbox] { width: auto; }
+.fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: .9rem 1rem; margin: 1rem 0; }
+.narrow .fields { grid-template-columns: 1fr; }
+.help { font-size: .82rem; color: var(--soft); }
+.error { color: var(--bad); font-size: .875rem; white-space: pre-wrap; }
+.error.box { background: var(--bad-bg); padding: .6rem .8rem; border-radius: 6px; }
+.tick { font-weight: 400; display: flex; gap: .5rem; align-items: baseline; margin: .25rem 0; }
+
+dialog { width: min(820px, 94vw); max-height: 90vh; border: 0; border-radius: 10px; padding: 1.25rem 1.5rem; color: inherit; }
+dialog::backdrop { background: rgb(15 35 33 / .5); }
+#notice { position: fixed; bottom: 3.5rem; pointer-events: none; right: 1rem; max-width: 380px; background: var(--ink); color: #fff; padding: .7rem 1rem; border-radius: 6px; z-index: 5; }
+#notice.bad { background: var(--bad); }
+
+#log { position: fixed; bottom: 0; left: 0; right: 0; background: #17211f; color: #e7efed; max-height: 50vh; overflow: auto; font-size: .85rem; }
+#log > summary { padding: .5rem 1.5rem; cursor: pointer; position: sticky; top: 0; background: #17211f; }
+#log-list { padding: 0 1.5rem 1rem; }
+#log-list summary { cursor: pointer; padding: .15rem 0; overflow-wrap: anywhere; }
+#log-list .failed { color: #ffb0a8; }
+#log pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: .25rem 0 .75rem 1rem; }
+
+.spouse-contact { margin-top: .4rem; padding: .45rem .6rem; background: var(--page); border-radius: 6px; font-size: .9rem; }
+.baby { border-top: 1px solid var(--line); }
+.baby .head { margin-bottom: 0; }

@@ -34,22 +34,50 @@ def booking_bmi(registration):
     }
 
 
-def obstetric_summary(pregnancy):
-    """Totals at the top of the Obstetric History (guide p.13). Twins count as one birth."""
-    earlier = pregnancy.mother.pregnancies.filter(pregnancy_no__lt=pregnancy.pregnancy_no).prefetch_related(
-        "delivery__babies"
+def with_records(record):
+    """The record and everything that hangs on it, in an order in which they can be deleted: itself last."""
+    found = []
+    for link in record._meta.related_objects:
+        for child in link.related_model._base_manager.filter(**{link.field.name: record}):
+            found += with_records(child)
+    return [*found, record]
+
+
+def obstetric_history(pregnancy):
+    """The Obstetric History page of this pregnancy's book (guide p.13): only what came before this pregnancy.
+
+    It is worked out for each pregnancy, so every pregnancy has its own. Twins count as one birth. The number of this
+    pregnancy is also how many she has had. Births and abortions come from the recorded ones.
+    """
+    earlier = list(
+        pregnancy.mother.pregnancies.filter(pregnancy_no__lt=pregnancy.pregnancy_no)
+        .select_related("registration", "delivery__facility", "delivery__attendant_worker")
+        .prefetch_related("delivery__babies")
+        .order_by("pregnancy_no")
     )
-    totals = {"pregnancies": len(earlier) + 1, "births": 0, "spontaneous_abortions": 0, "induced_abortions": 0}
+    totals = {"pregnancies": pregnancy.pregnancy_no, "births": 0, "spontaneous_abortions": 0, "induced_abortions": 0}
+    known = set()
     for past in earlier:
         delivery = getattr(past, "delivery", None)
         outcomes = {baby.outcome for baby in delivery.babies.all()} if delivery else set()
+        if outcomes:
+            known.add(past.pregnancy_no)
         if outcomes & set(BIRTH_OUTCOMES):
             totals["births"] += 1
         elif Outcome.MISCARRIAGE in outcomes:
             totals["spontaneous_abortions"] += 1
         elif Outcome.INDUCED_ABORTION in outcomes:
             totals["induced_abortions"] += 1
-    return totals
+    return {
+        "totals": totals,
+        "not_recorded": [no for no in range(1, pregnancy.pregnancy_no) if no not in known],
+        "previous_pregnancies": earlier,
+    }
+
+
+def obstetric_summary(pregnancy):
+    """Only the totals at the top of that page."""
+    return obstetric_history(pregnancy)["totals"]
 
 
 def coc_card(registration):

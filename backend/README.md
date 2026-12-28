@@ -116,6 +116,12 @@ For another company, write a function `send(telephone, code)` and name it in `SM
 | 6. Tests and scans | `lab-tests/`, `lab-results/`, `scans/` |
 | 7. The birth | `deliveries/`, `babies/` |
 
+- `pregnancies/<id>/history/` is the obstetric history of that pregnancy: the pregnancies before it, and the totals.
+  `POST` to it records step 2 in one go, from what the mother tells: `pregnancy_no`, `pregnancy_problems`, `delivery`
+  and a list of `babies`. When this pregnancy already has that number, it moves up by one.
+  With `pregnancy` (an id) in place of `pregnancy_no`, it completes an earlier pregnancy that is in the system already.
+- `DELETE` on a pregnancy that has other records, such as a registration or a delivery, answers 409 with a list of them.
+  Send it again with `?with_records=<total>` to delete them all. The audit trail keeps the old values.
 - `checklist-answers/` and `visit-counselling/` also accept a list, saved in full or not at all.
 - `registrations/<id>/summary/` gives the due date, BMI, desired weight, obstetric totals and CoC card.
 - `mothers/?search=` looks in the name, NHIS number, telephone, serial number and registration number.

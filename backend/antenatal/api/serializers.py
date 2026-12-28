@@ -1,4 +1,5 @@
 from copy import copy
+from datetime import timedelta
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from drf_spectacular.utils import extend_schema_field
@@ -307,3 +308,156 @@ class DeliverySerializer(RecordSerializer):
     class Meta:
         model = models.Delivery
         fields = "__all__"
+
+
+# ---- a previous pregnancy in one go, like a row of the book's table (guide p.13-14)
+
+
+class PastDeliverySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = models.Delivery
+        exclude = ["pregnancy"]
+
+
+class PastBabySerializer(serializers.ModelSerializer):
+    class Meta:
+        model = models.Baby
+        exclude = ["delivery", "baby_no"]
+
+
+def save_checked(record, name=None, index=None):
+    """Save a record that keeps the model's rules. Errors are filed under the part of the request they are about."""
+    record.blank_text_to_null()
+    try:
+        record.clean()
+        record.validate_constraints()
+    except DjangoValidationError as error:
+        errors = serializers.as_serializer_error(error)
+        if index is not None:
+            errors = {index: errors}  # as REST framework itself does for lists
+        raise serializers.ValidationError({name: errors} if name else errors) from error
+    record.save()
+    return record
+
+
+class PreviousPregnancySerializer(serializers.Serializer):
+    """Adds an earlier pregnancy, as the mother tells it, to the obstetric history of context["pregnancy"].
+
+    With `pregnancy`, it completes one that is in the system already. Only what is sent changes, and the babies are
+    matched in the order of their numbers.
+    """
+
+    pregnancy = serializers.PrimaryKeyRelatedField(
+        queryset=models.Pregnancy.objects.all(), required=False, help_text="An earlier pregnancy to complete"
+    )
+    pregnancy_no = serializers.IntegerField(
+        min_value=1, max_value=30, required=False, help_text="For one that is not in the system yet"
+    )
+    pregnancy_problems = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    delivery = PastDeliverySerializer(required=False)
+    babies = PastBabySerializer(many=True, allow_empty=False, max_length=10)
+
+    def validate(self, attrs):
+        if ("pregnancy" in attrs) == ("pregnancy_no" in attrs):
+            raise serializers.ValidationError({"pregnancy_no": "Give either pregnancy_no or pregnancy."})
+        return attrs
+
+    def create(self, data):
+        mother = models.Mother.objects.select_for_update().get(pk=self.context["pregnancy"].mother_id)
+        current = mother.pregnancies.get(pk=self.context["pregnancy"].pk)
+        self.check_dates(current, data["babies"])
+        if "pregnancy" in data:
+            return self.complete(current, data)
+        self.make_room(mother, current, data["pregnancy_no"])
+        pregnancy = save_checked(
+            models.Pregnancy(
+                mother=mother,
+                pregnancy_no=data["pregnancy_no"],
+                pregnancy_problems=data.get("pregnancy_problems"),
+            )
+        )
+        delivery = save_checked(models.Delivery(pregnancy=pregnancy, **data.get("delivery", {})), "delivery")
+        for index, baby in enumerate(data["babies"]):
+            save_checked(models.Baby(delivery=delivery, baby_no=index + 1, **baby), "babies", index)
+        return pregnancy
+
+    def complete(self, current, data):
+        past = data["pregnancy"]
+        if past.mother_id != current.mother_id or past.pregnancy_no >= current.pregnancy_no:
+            raise serializers.ValidationError({"pregnancy": "This is not an earlier pregnancy of the same mother."})
+
+        def update(record, values, *place):
+            for name, value in values.items():
+                setattr(record, name, value)
+            return save_checked(record, *place)
+
+        if "pregnancy_problems" in data:
+            update(past, {"pregnancy_problems": data["pregnancy_problems"]})
+        delivery = getattr(past, "delivery", None)
+        if delivery is None or data.get("delivery"):
+            delivery = update(delivery or models.Delivery(pregnancy=past), data.get("delivery", {}), "delivery")
+        known = list(delivery.babies.order_by("baby_no"))
+        next_no = known[-1].baby_no + 1 if known else 1
+        for index, values in enumerate(data["babies"]):
+            if index < len(known):
+                baby = known[index]
+            else:
+                baby = models.Baby(delivery=delivery, baby_no=next_no + index - len(known))
+            update(baby, values, "babies", index)
+        return past
+
+    def check_dates(self, current, babies):
+        """An earlier pregnancy ended before this one began."""
+        registration = getattr(current, "registration", None)
+        if registration is None or registration.edd is None:
+            return
+        conceived = registration.possible_days()[0] + timedelta(days=14)
+        for index, baby in enumerate(babies):
+            if baby.get("outcome_date") and baby["outcome_date"] > conceived:
+                message = f"This is after pregnancy {current.pregnancy_no} began, so it was not an earlier pregnancy."
+                raise serializers.ValidationError({"babies": {index: {"outcome_date": [message]}}})
+
+    def make_room(self, mother, current, number):
+        """The current pregnancy moves up, with any after it, when an earlier one turns out to have its number."""
+        if number > current.pregnancy_no:
+            raise serializers.ValidationError(
+                {"pregnancy_no": f"This is the history of pregnancy {current.pregnancy_no}. Give a lower number."}
+            )
+        taken = {p.pregnancy_no: p for p in mother.pregnancies.select_related("delivery")}
+        if number not in taken:
+            return
+        if number < current.pregnancy_no:
+            if hasattr(taken[number], "delivery"):
+                raise serializers.ValidationError({"pregnancy_no": f"Pregnancy {number} is already recorded."})
+            raise serializers.ValidationError(
+                {"pregnancy_no": f"Pregnancy {number} is already in the system, without an outcome. Import it instead."}
+            )
+        last = number
+        while last + 1 in taken:
+            last += 1
+        for no in range(last, number - 1, -1):  # from the top, so that no two ever share a number
+            taken[no].pregnancy_no = no + 1
+            taken[no].save()
+
+
+class HistoryRowSerializer(serializers.ModelSerializer):
+    is_registered = serializers.BooleanField(read_only=True)
+    delivery = DeliverySerializer(read_only=True, allow_null=True)
+
+    class Meta:
+        model = models.Pregnancy
+        fields = ["id", "pregnancy_no", "pregnancy_problems", "is_registered", "delivery"]
+
+    def to_representation(self, pregnancy):
+        row = {name: getattr(pregnancy, name) for name in ["id", "pregnancy_no", "pregnancy_problems"]}
+        delivery = getattr(pregnancy, "delivery", None)
+        row["is_registered"] = hasattr(pregnancy, "registration")
+        return {**row, "delivery": delivery and DeliverySerializer(delivery, context=self.context).data}
+
+
+class ObstetricHistorySerializer(serializers.Serializer):
+    totals = ObstetricSummarySerializer()
+    not_recorded = serializers.ListField(
+        child=serializers.IntegerField(), help_text="Earlier pregnancies whose outcome is not recorded"
+    )
+    previous_pregnancies = HistoryRowSerializer(many=True)
