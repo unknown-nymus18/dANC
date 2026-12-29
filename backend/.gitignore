@@ -6,3 +6,54 @@ __pycache__/
 .venv/
 venv/
 staticfiles/
+(venv) PS C:\Users\unknown_nymus\Documents\code\dANC> git rm -rf web/
+rm 'web/README.md'
+rm 'web/api.js'
+rm 'web/app.js'
+rm 'web/history.js'
+rm 'web/import.js'
+rm 'web/index.html'
+rm 'web/serve.py'
+rm 'web/style.css'
+rm 'web/ui.js'
+Deletion of directory 'web' failed. Should I try again? (y/n) y     
+Deletion of directory 'web' failed. Should I try again? (y/n) y
+Deletion of directory 'web' failed. Should I try again? (y/n) y
+Deletion of directory 'web' failed. Should I try again? (y/n) error: could not close 'C:/Users/unknown_nymus/Documents/code/dANC/.git/index.lock'
+fatal: Unable to write new index file
+(venv) PS C:\Users\unknown_nymus\Documents\code\dANC> git status
+On branch main
+Your branch is up to date with 'origin/main'.
+
+Changes to be committed:
+  (use "git restore --staged <file>..." to unstage)
+        modified:   backend/README.md
+        modified:   backend/antenatal/api/serializers.py
+        modified:   backend/antenatal/api/views.py
+        modified:   backend/antenatal/services.py
+        new file:   backend/antenatal/tests/test_previous.py
+        new file:   backend/enviroment.bash
+        new file:   web/README.md
+        new file:   web/api.js
+        new file:   web/app.js
+        new file:   web/history.js
+        new file:   web/import.js
+        new file:   web/index.html
+        new file:   web/serve.py
+        new file:   web/style.css
+        new file:   web/ui.js
+
+Changes not staged for commit:
+  (use "git add/rm <file>..." to update what will be committed)
+  (use "git restore <file>..." to discard changes in working directory)
+        deleted:    web/README.md
+        deleted:    web/api.js
+        deleted:    web/app.js
+        deleted:    web/history.js
+        deleted:    web/import.js
+        deleted:    web/index.html
+        deleted:    web/serve.py
+        deleted:    web/style.css
+        deleted:    web/ui.js
+
+(venv) PS C:\Users\unknown_nymus\Documents\code\dANC> 

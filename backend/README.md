@@ -81,12 +81,14 @@ Mothers have no username or password. They use the phone number on their record:
 
 1. `POST /api/mother/request-code/` with `telephone` texts a 6-digit code. The reply is the same for unknown numbers.
 2. `POST /api/mother/login/` with `telephone` and `code` returns a token.
-3. Send `Authorization: Mother <token>` with each request. `GET /api/mother/me/` returns her id, name and number, and
+3. Send `Authorization: Mother <token>` with each request. `GET /api/mother/me/` returns her id, name and number,
+   `GET /api/mother/book/` returns her MCH Record Book, one for each registered pregnancy, and
    `POST /api/mother/logout/` ends the login on that device.
 
 A code lasts 2 minutes, works once, and stops after 5 wrong tries. A new code replaces the old one, and a number can
 ask for 5 an hour. The token lasts 7 days (`DJANGO_MOTHER_TOKEN_DAYS`) and ends if her phone number is changed. It does
-not open any staff endpoint.
+not open any staff endpoint, and gives no way to change the book. What she sees is listed in `antenatal/api/mother_book.py`:
+what the paper book holds, with HIV as 279 or 280, and without the danger alerts for staff.
 
 While developing, the code is printed in the terminal.
 

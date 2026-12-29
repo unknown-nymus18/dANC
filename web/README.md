@@ -1,22 +1,28 @@
-# Digital Antenatal test website
+# Digital Antenatal website
 
-A basic website for trying out the backend. It needs Python and nothing else.
+A basic website for trying out the backend, made with [React](https://react.dev) and [Vite](https://vite.dev). It needs
+[Node.js](https://nodejs.org) 22.12 or newer.
 
 1. Start the backend in one terminal, from `backend/`:
 
    ```
-   venv\Scripts\activate
-   python manage.py runserver
+   venv\Scripts\python.exe manage.py runserver
    ```
 
-2. Start the website in another, from `web/`:
+2. Start the website in another, from `web/`. The first line is needed once, and again when `package.json` changes:
 
    ```
-   python serve.py
+   npm.cmd install
+   npm.cmd run dev
    ```
+
+   Outside Windows, leave out `.cmd`. On Windows, plain `npm` fails in a PowerShell that does not allow scripts.
 
 3. Open http://127.0.0.1:5600/ and log in with a staff username and password.
-   `python manage.py createsuperuser` makes one. Add a facility and a health worker under **Lists** first.
+   `venv\Scripts\python.exe manage.py createsuperuser`, from `backend/`, makes one. Add a facility and a health worker
+   under **Lists** first.
+
+A change in `src/` shows in the browser as soon as the file is saved.
 
 To sign visits, notes and nutrition counselling, link the login to a health worker in the
 [admin site](http://127.0.0.1:8000/admin/), or choose the health worker in the form as an administrator.
@@ -26,15 +32,23 @@ The bar at the bottom lists every API call with what was sent and answered. Pass
 **Login for mothers:** when `MNOTIFY_API_KEY` is set in `backend/.env`, asking for a code sends a real, paid text.
 Leave it empty while testing, and the code is printed in the backend's terminal.
 
-`serve.py` passes `/api/` on to the backend, so `DJANGO_CORS_ORIGINS` can stay empty. It is for testing on this
-computer, not for a real server.
+The website passes `/api/` on to the backend, so `DJANGO_CORS_ORIGINS` can stay empty. For a backend at another address,
+set `BACKEND_URL`. This is for testing on this computer. For a real server, `npm.cmd run build` puts the finished website
+in `dist/`, and the server must pass `/api/` on to the backend itself.
 
-| File | What it holds |
+| In `src/` | What it holds |
 | --- | --- |
-| `app.js` | The pages |
-| `alerts.js` | The danger alerts on a mother's page |
-| `history.js` | The obstetric history of one pregnancy and its form |
-| `import.js` | What a new pregnancy takes over from the previous one |
-| `ui.js` | Forms, tables and record cards. The forms come from the backend's own field descriptions |
+| `App.jsx` | The frame: which page is open, the menu, the dialog and the messages |
+| `context.js` | `useApp`, what a component may ask of the app, and `useLoad`, which loads data for a page |
 | `api.js` | Calls to the backend, and the login |
-| `serve.py` | The local web server |
+| `fields.js` | How the backend's fields are named, read and filled in |
+| `previousCare.js` | What a new pregnancy takes over from the previous one |
+| `pages/` | One file for each page |
+| `components/records.jsx` | Tables and record cards, with their buttons |
+| `components/RecordForm.jsx` | The form for any record. It comes from the backend's own field descriptions |
+| `components/Form.jsx`, `Control.jsx` | The form itself with its errors, and the box for each kind of field |
+| `pages/BookPage.jsx` | What a mother sees after her own login: her MCH Record Book, for reading only |
+| `components/Alerts.jsx` | The danger alerts on a mother's page |
+| `components/ObstetricHistory.jsx`, `PreviousPregnancyForm.jsx` | The obstetric history of one pregnancy and its forms |
+| `components/ImportCare.jsx`, `Checklist.jsx`, `Counselling.jsx` | Importing earlier answers, the first-visit checklist and the counselling topics |
+| `components/ApiLog.jsx` | The list of API calls at the bottom |

@@ -137,3 +137,30 @@ dialog::backdrop { background: rgb(15 35 33 / .5); }
   .findings .meaning { align-self: end; }
   .findings .when { grid-column: 2; align-self: start; text-align: left; display: flex; gap: .6rem; }
 }
+
+/* The mother's own book. Made for a phone. */
+.book { width: 100%; max-width: 680px; margin: 0 auto; display: grid; gap: 1.1rem; }
+.book > * { min-width: 0; }
+.book h1 + p { margin: .15rem 0 0; }
+.book .card > h2 { font-size: 1.25rem; margin-bottom: .75rem; }
+.book dl { grid-template-columns: repeat(auto-fill, minmax(min(9.5rem, 45%), 1fr)); }
+.book dl + .entry { margin-top: .9rem; }
+.book h3 { margin: 1.2rem 0 .5rem; }
+.book nav { flex: none; }
+.book-tab { padding: .4rem .9rem; border: 1px solid var(--line); border-radius: 6px; background: var(--card); }
+.book-tab[aria-current] { background: var(--main); border-color: var(--main); color: #fff; text-decoration: none; font-weight: 600; }
+.next-visit { background: var(--main); color: #fff; border-radius: 8px; padding: 1rem 1.25rem 1.1rem; }
+.next-visit h2 { font-weight: 600; }
+.next-visit p { margin: .1rem 0 0; }
+.next-visit .next-date { font-size: 1.6rem; line-height: 1.25; font-weight: 700; }
+.entry { border-top: 1px solid var(--line); padding: .7rem 0; }
+.entry > summary { cursor: pointer; padding: .2rem 0; }
+.entry > summary .soft { margin-left: .6rem; }
+.entry[open] > summary { margin-bottom: .6rem; }
+.entry > h3:first-child { margin-top: 0; }
+.lines { list-style: none; margin: 0; padding: 0; }
+.lines li { display: flex; justify-content: space-between; gap: 1rem; padding: .5rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.lines strong { text-align: right; }
+.lines .small, .note .small { display: block; }
+.note { margin: 0 0 .6rem; white-space: pre-wrap; }
+.red-pen { color: #c90016; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .2em; }

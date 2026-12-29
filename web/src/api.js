@@ -9,6 +9,7 @@ export function setLogin(value) {
   else sessionStorage.removeItem(KEY);
   metaCache.clear();
   listCache.clear();
+  document.dispatchEvent(new CustomEvent("login-changed"));
 }
 
 export class ApiError extends Error {
@@ -51,7 +52,7 @@ export async function api(method, path, { params, body } = {}) {
       data = `The server answered ${status} with a page instead of data. Look in the backend's terminal.`;
     }
   } catch {
-    data = "The website's own server (serve.py) does not answer.";
+    data = "The website's own server (npm run dev) does not answer.";
   }
   document.dispatchEvent(
     new CustomEvent("api-call", { detail: { method, url, status, ms: Math.round(performance.now() - started), body, data } }),

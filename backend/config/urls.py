@@ -4,6 +4,7 @@ from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 from accounts.mother_login import CodeLoginView, MotherLogoutView, MotherMeView, RequestCodeView
 from accounts.views import LoginView, LogoutView, admin_login
+from antenatal.api.mother_book import MotherBookView
 
 admin.site.site_header = admin.site.site_title = "Digital Antenatal System"
 
@@ -16,6 +17,7 @@ urlpatterns = [
     path("api/mother/login/", CodeLoginView.as_view(), name="mother-login"),
     path("api/mother/logout/", MotherLogoutView.as_view(), name="mother-logout"),
     path("api/mother/me/", MotherMeView.as_view(), name="mother-me"),
+    path("api/mother/book/", MotherBookView.as_view(), name="mother-book"),
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="docs"),
     path("api/", include("antenatal.api.urls")),
