@@ -120,8 +120,12 @@ For another company, write a function `send(telephone, code)` and name it in `SM
   `POST` to it records step 2 in one go, from what the mother tells: `pregnancy_no`, `pregnancy_problems`, `delivery`
   and a list of `babies`. When this pregnancy already has that number, it moves up by one.
   With `pregnancy` (an id) in place of `pregnancy_no`, it completes an earlier pregnancy that is in the system already.
+- The totals of the book's Obstetric History page are stored on the pregnancy: `pregnancy_no` (number of pregnancies, with
+  this one), `births`, `spontaneous_abortions` and `induced_abortions`. When one is empty it is counted from the records.
 - `DELETE` on a pregnancy that has other records, such as a registration or a delivery, answers 409 with a list of them.
   Send it again with `?with_records=<total>` to delete them all. The audit trail keeps the old values.
+- `mothers/<id>/alerts/` gives danger signs in this pregnancy and risks in her history, and what was not checked yet. The
+  limits are at the top of `antenatal/alerts.py`. **Have a clinician confirm them before real use.**
 - `checklist-answers/` and `visit-counselling/` also accept a list, saved in full or not at all.
 - `registrations/<id>/summary/` gives the due date, BMI, desired weight, obstetric totals and CoC card.
 - `mothers/?search=` looks in the name, NHIS number, telephone, serial number and registration number.
@@ -138,6 +142,7 @@ For another company, write a function `send(telephone, code)` and name it in `SM
 | --- | --- |
 | `antenatal/models/` | The 22 tables and their rules |
 | `antenatal/services.py` | Values that are calculated and never stored |
+| `antenatal/alerts.py` | The danger alerts and their limits |
 | `antenatal/api/` | Serializers, views, permissions and URLs |
 | `antenatal/admin.py` | The admin site |
 | `accounts/` | Staff logins, the mothers' login by text message, and the audit trail |

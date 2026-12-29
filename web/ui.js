@@ -43,11 +43,21 @@ const LINKS = {
 
 const words = (name) => (name.charAt(0).toUpperCase() + name.slice(1)).replaceAll("_", " ");
 
+/** Stored in months, but asked and shown in years and months. */
+const DURATIONS = ["total_bf_months"];
+const count = (number, unit) => `${number} ${unit}${number === 1 ? "" : "s"}`;
+function durationText(total) {
+  const [years, months] = [Math.floor(total / 12), total % 12];
+  if (!years) return count(months, "month");
+  return `${count(years, "year")}${months ? ` ${count(months, "month")}` : ""} (${count(total, "month")})`;
+}
+
 /** How a stored value reads on screen. */
 export async function show(name, value, field) {
   if (value === null || value === undefined || value === "") return "–";
   if (value === true) return "Yes";
   if (value === false) return "No";
+  if (DURATIONS.includes(name)) return durationText(value);
   if (LINKS[name]) {
     const [path, label] = LINKS[name];
     const record = (await all(path)).find((r) => r.id === value);
@@ -178,6 +188,32 @@ function spouseContact(inputs, mother) {
   update();
 }
 
+/** Ask for years and months in place of the total. The box for the total stays, hidden, and is what gets saved. */
+function yearsAndMonths(total) {
+  const part = (unit) => h("input", { type: "number", min: 0, step: 1, inputMode: "numeric", id: `${total.id}-${unit}` });
+  const [years, months] = [part("years"), part("months")];
+  const sum = h("div", { class: "help", role: "status" });
+  const tell = () => (sum.textContent = /^\d+$/.test(total.value) ? `Saved as ${count(Number(total.value), "month")}` : "");
+  if (total.value !== "") [years.value, months.value] = [Math.floor(total.value / 12), total.value % 12];
+  const update = () => {
+    const boxes = [years, months];
+    // Anything but whole numbers is passed on as text, so that the backend refuses it at this field.
+    if (boxes.some((box) => box.validity.badInput || !/^\d*$/.test(box.value))) total.value = "not a whole number";
+    else total.value = boxes.every((box) => box.value === "") ? "" : Number(years.value) * 12 + Number(months.value);
+    tell();
+  };
+  const label = total.parentElement.querySelector("label");
+  label.id = `${total.id}-label`;
+  label.htmlFor = years.id;
+  total.type = "hidden";
+  total.after(
+    h("div", { class: "duration", role: "group", "aria-labelledby": label.id, oninput: update },
+      h("label", {}, years, "years"), h("label", {}, months, "months")),
+    sum,
+  );
+  tell();
+}
+
 /**
  * Add or edit a record. `fixed` holds the links that the page already knows, such as the mother.
  * `start` fills in a new record's boxes, to be checked before saving, and `note` says where that came from.
@@ -208,6 +244,7 @@ async function editRecord({ title, path, id, record, fixed = {}, start = {}, not
     before[name] = inputs[name].value;
   }
   if (inputs.emergency_contact_is_spouse) spouseContact(inputs, record);
+  for (const name of DURATIONS) if (inputs[name]) yearsAndMonths(inputs[name]);
 
   const send = async () => {
     const body = record ? {} : { ...fixed };

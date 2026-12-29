@@ -5,6 +5,7 @@ import { all, api, fieldsOf } from "./api.js";
 import { cancelButton, closeDialog, control, h, labelled, makeForm, notice, openDialog, refresh, show } from "./ui.js";
 
 const LOSS = ["miscarriage", "induced_abortion"];
+const TOTALS = [["births", "births"], ["spontaneous_abortions", "spontaneous abortions"], ["induced_abortions", "induced abortions"]];
 const HEADS = ["No.", "Date", "Place of birth", "Problems during pregnancy", "Weeks", "Mode of delivery", "Outcome", "Labour / postpartum complications", "Sex", "Birth weight (kg)", "Child's present health"];
 
 export async function obstetricHistory(pregnancy) {
@@ -34,18 +35,47 @@ export async function obstetricHistory(pregnancy) {
     }
   }
 
-  const { totals, not_recorded: unknown } = history;
+  const { totals, recorded, not_recorded: unknown } = history;
+  const counted = TOTALS.some(([name]) => pregnancy[name] === null);
+  const over = TOTALS.filter(([name]) => recorded[name] > totals[name]).map(([name, text]) => `${recorded[name]} ${text}`);
   return h("section", { class: "card" },
     h("div", { class: "head" }, h("h2", {}, "Obstetric history"),
       may && h("div", { class: "row" },
+        h("button", { type: "button", class: "plain", onclick: () => askTotals(pregnancy, totals).catch((e) => notice(e.message, true)) }, "Edit totals"),
         history.previous_pregnancies.length > 0 && h("button", { type: "button", onclick: () => importList(pregnancy, history) }, "Import previous pregnancies"),
         h("button", { type: "button", class: "plain", onclick: () => ask(pregnancy, history).catch((e) => notice(e.message, true)) }, "Add previous pregnancy"))),
     h("p", { class: "soft" }, `What came before pregnancy ${pregnancy.pregnancy_no}.`),
     h("p", {}, `Pregnancies, with this one: ${totals.pregnancies}. Births: ${totals.births}. Abortions: ${totals.spontaneous_abortions} spontaneous, ${totals.induced_abortions} induced.`),
-    unknown.length ? h("p", { class: "soft" }, `Not filled in yet: pregnancy ${unknown.join(", ")}. Until then, births and abortions may be too low.`) : null,
+    over.length ? h("p", { class: "error" }, `The pregnancies below include ${over.join(" and ")}, more than the totals say. Correct the totals.`) : null,
+    unknown.length ? h("p", { class: "soft" }, `No details yet for pregnancy ${unknown.join(", ")}.${counted ? " Births and abortions may be too low. Ask her and use Edit totals." : ""}`) : null,
     rows.length
       ? h("div", { class: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, HEADS.map((text) => h("th", {}, text)))), h("tbody", {}, rows)))
       : h("p", { class: "soft" }, history.previous_pregnancies.length ? "The system has an earlier pregnancy without its outcome. Import it to complete it." : "No earlier pregnancies recorded. Add any earlier birth, miscarriage or abortion here, also when it happened elsewhere."));
+}
+
+/** The totals at the top of the book's page, stored on this pregnancy as the mother tells them. */
+async function askTotals(pregnancy, totals) {
+  const fields = await fieldsOf("pregnancies");
+  const inputs = { pregnancy_no: await control("pregnancy_no", fields.pregnancy_no) };
+  const boxes = [labelled("pregnancy_no", "Number of pregnancies *", inputs.pregnancy_no, "With this one, and with miscarriages and abortions")];
+  inputs.pregnancy_no.value = totals.pregnancies;
+  for (const [name] of TOTALS) {
+    inputs[name] = await control(name, fields[name]);
+    inputs[name].value = totals[name];
+    boxes.push(labelled(name, fields[name].label, inputs[name], fields[name].help_text));
+  }
+  const send = async () => {
+    const broken = Object.keys(inputs).find((name) => inputs[name].validity.badInput);
+    if (broken) throw { data: { [broken]: "Finish or clear this value." } };
+    const body = Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, input.value === "" ? null : Number(input.value)]));
+    await api("PATCH", `pregnancies/${pregnancy.id}`, { body });
+    closeDialog();
+    notice("Saved");
+    refresh();
+  };
+  openDialog("Obstetric history totals", makeForm(h("div", {},
+    h("p", {}, "Fill these in as she tells you, also when she does not know the details. A box that you leave empty is counted from the pregnancies in the system."),
+    h("div", { class: "fields" }, boxes)), "Save", send, cancelButton()));
 }
 
 /** What the book asks about an earlier pregnancy and the system does not have. */

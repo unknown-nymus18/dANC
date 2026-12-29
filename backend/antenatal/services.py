@@ -1,4 +1,4 @@
-"""Values the book asks for that are worked out from the records, never stored."""
+"""Values the book asks for that are worked out from the records. Of these, only the obstetric totals can be stored."""
 
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -6,6 +6,8 @@ from django.db.models import OuterRef, Subquery
 
 from .models import BmiCategory, LabResult
 from .models.birth import BIRTH_OUTCOMES, Outcome
+
+OBSTETRIC_TOTALS = ["births", "spontaneous_abortions", "induced_abortions"]  # as the fields of Pregnancy
 
 
 def by_12_weeks(visit):
@@ -43,11 +45,44 @@ def with_records(record):
     return [*found, record]
 
 
+def how_it_ended(pregnancy):
+    """Which total the pregnancy belongs to, or None when its outcome is not recorded. Twins are one birth."""
+    delivery = getattr(pregnancy, "delivery", None)
+    outcomes = {baby.outcome for baby in delivery.babies.all()} if delivery else set()
+    if outcomes & set(BIRTH_OUTCOMES):
+        return "births"
+    if Outcome.MISCARRIAGE in outcomes:
+        return "spontaneous_abortions"
+    return "induced_abortions" if Outcome.INDUCED_ABORTION in outcomes else None
+
+
+def recorded_totals(pregnancies):
+    ended = [how_it_ended(pregnancy) for pregnancy in pregnancies]
+    return {name: ended.count(name) for name in OBSTETRIC_TOTALS}
+
+
+def obstetric_totals(earlier, current=None):
+    """Births and abortions before `current`. `earlier` is in the order of the pregnancy numbers.
+
+    What is stored on the pregnancy itself counts. Otherwise it goes on from the last earlier pregnancy that has a
+    stored total, so that what the mother told then is not lost in her next pregnancy.
+    """
+    totals = {}
+    for name in OBSTETRIC_TOTALS:
+        total = 0
+        for past in earlier:
+            stored = getattr(past, name)
+            total = (total if stored is None else stored) + (how_it_ended(past) == name)
+        stored = getattr(current, name, None)
+        totals[name] = total if stored is None else stored
+    return totals
+
+
 def obstetric_history(pregnancy):
     """The Obstetric History page of this pregnancy's book (guide p.13): only what came before this pregnancy.
 
-    It is worked out for each pregnancy, so every pregnancy has its own. Twins count as one birth. The number of this
-    pregnancy is also how many she has had. Births and abortions come from the recorded ones.
+    Every pregnancy has its own. `totals` are the ones stored on this pregnancy, see obstetric_totals. `recorded` only
+    counts the pregnancies in the system, which can be fewer. The number of this pregnancy is also how many she has had.
     """
     earlier = list(
         pregnancy.mother.pregnancies.filter(pregnancy_no__lt=pregnancy.pregnancy_no)
@@ -55,21 +90,10 @@ def obstetric_history(pregnancy):
         .prefetch_related("delivery__babies")
         .order_by("pregnancy_no")
     )
-    totals = {"pregnancies": pregnancy.pregnancy_no, "births": 0, "spontaneous_abortions": 0, "induced_abortions": 0}
-    known = set()
-    for past in earlier:
-        delivery = getattr(past, "delivery", None)
-        outcomes = {baby.outcome for baby in delivery.babies.all()} if delivery else set()
-        if outcomes:
-            known.add(past.pregnancy_no)
-        if outcomes & set(BIRTH_OUTCOMES):
-            totals["births"] += 1
-        elif Outcome.MISCARRIAGE in outcomes:
-            totals["spontaneous_abortions"] += 1
-        elif Outcome.INDUCED_ABORTION in outcomes:
-            totals["induced_abortions"] += 1
+    known = {past.pregnancy_no for past in earlier if how_it_ended(past)}
     return {
-        "totals": totals,
+        "totals": {"pregnancies": pregnancy.pregnancy_no, **obstetric_totals(earlier, pregnancy)},
+        "recorded": recorded_totals(earlier),
         "not_recorded": [no for no in range(1, pregnancy.pregnancy_no) if no not in known],
         "previous_pregnancies": earlier,
     }

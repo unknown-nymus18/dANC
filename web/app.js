@@ -1,5 +1,6 @@
 // The pages. The part of the address after # says which one is open.
 
+import { alertsCard } from "./alerts.js";
 import { all, api, fieldsOf, login, setLogin } from "./api.js";
 import { obstetricHistory } from "./history.js";
 import { importCard, previousCare } from "./import.js";
@@ -107,12 +108,13 @@ async function motherPage(_, id) {
   const next = Math.max(0, ...(await all("pregnancies", { mother: id })).map((p) => p.pregnancy_no)) + 1;
   return [
     heading(mother.full_name, link("#/mothers", "Mothers")),
+    await alertsCard(mother),
     await card({ title: "Details", path: "mothers", id, record: mother, hidden: ["spouses", "emergency_contact_is_spouse", "emergency_contact_name", "emergency_contact_phone"],
       texts: mother.emergency_contact_is_spouse ? { emergency_contact: spouseText(mother) } : {}, deleted: () => go("#/mothers") }),
     await table({ title: "Pregnancies", empty: "None yet. Add the current pregnancy first, also when she has had others. Her earlier pregnancies are filled in there, under Obstetric history.", path: "pregnancies", ...of, add: "Add current pregnancy", start: { pregnancy_no: next }, columns: ["pregnancy_no", "is_registered", "pregnancy_problems"], open: (r) => `#/pregnancies/${r.id}`, saved: (r) => go(`#/pregnancies/${r.id}`) }),
     await table({ title: "Spouses", path: "spouses", ...of, add: "Add spouse", columns: ["full_name", "is_current", "telephone", "occupation"] }),
     await table({ title: "Td vaccinations", path: "td-vaccinations", ...of, add: "Add dose", columns: ["dose_no", "given_on", "batch_no"] }),
-  ];
+  ].filter(Boolean);
 }
 
 // ---- pregnancy

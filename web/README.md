@@ -32,6 +32,7 @@ computer, not for a real server.
 | File | What it holds |
 | --- | --- |
 | `app.js` | The pages |
+| `alerts.js` | The danger alerts on a mother's page |
 | `history.js` | The obstetric history of one pregnancy and its form |
 | `import.js` | What a new pregnancy takes over from the previous one |
 | `ui.js` | Forms, tables and record cards. The forms come from the backend's own field descriptions |

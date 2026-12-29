@@ -11,7 +11,7 @@ from rest_framework.filters import SearchFilter
 from rest_framework.response import Response
 from rest_framework.settings import api_settings
 
-from .. import models, services
+from .. import alerts, models, services
 from ..phones import standard_search
 from . import serializers
 
@@ -101,6 +101,15 @@ class MotherViewSet(RecordViewSet):
         "pregnancies__registration__register_serial_no",
         "pregnancies__registration__facility_registration_no",
     ]
+
+    @extend_schema(responses=serializers.MotherAlertsSerializer)
+    @action(detail=True)
+    def alerts(self, request, pk=None):
+        """Danger signs in this pregnancy and risks in her history, the most serious first."""
+        read = ["pregnancy", "antenatalregistration", "ancvisit", "labresult", "ultrasoundscan", "checklistanswer"]
+        if not request.user.has_perms([f"antenatal.view_{name}" for name in [*read, "delivery", "baby"]]):
+            self.permission_denied(request)
+        return Response(serializers.MotherAlertsSerializer(alerts.mother_alerts(self.get_object())).data)
 
 
 class SpouseViewSet(RecordViewSet):

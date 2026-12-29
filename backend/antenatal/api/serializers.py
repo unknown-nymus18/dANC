@@ -102,6 +102,27 @@ class MotherSerializer(RecordSerializer):
         return super().to_internal_value(data)
 
 
+class AlertSerializer(serializers.Serializer):
+    level = serializers.ChoiceField(["high", "watch"])
+    group = serializers.ChoiceField(["now", "history"], help_text="This pregnancy, or her history")
+    title = serializers.CharField()
+    value = serializers.CharField(allow_blank=True, help_text="The reading, such as 165/100 or ++")
+    unit = serializers.CharField(allow_blank=True)
+    detail = serializers.CharField(allow_blank=True)
+    date = serializers.DateField(allow_null=True)
+    pregnancy = serializers.IntegerField(allow_null=True)
+    pregnancy_no = serializers.IntegerField(allow_null=True)
+    visit = serializers.IntegerField(allow_null=True)
+
+
+class MotherAlertsSerializer(serializers.Serializer):
+    current_pregnancy = serializers.IntegerField(allow_null=True)
+    alerts = AlertSerializer(many=True)
+    not_checked = serializers.ListField(
+        child=serializers.CharField(), help_text="What has not been measured or asked, so no alert can come from it"
+    )
+
+
 class TdVaccinationSerializer(RecordSerializer):
     belongs_to = "mother"
 
@@ -142,11 +163,14 @@ class BookingBmiSerializer(serializers.Serializer):
     desired_weight_max_kg = serializers.DecimalField(max_digits=5, decimal_places=1, allow_null=True)
 
 
-class ObstetricSummarySerializer(serializers.Serializer):
-    pregnancies = serializers.IntegerField()
+class ObstetricCountSerializer(serializers.Serializer):
     births = serializers.IntegerField()
     spontaneous_abortions = serializers.IntegerField()
     induced_abortions = serializers.IntegerField()
+
+
+class ObstetricSummarySerializer(ObstetricCountSerializer):
+    pregnancies = serializers.IntegerField()
 
 
 class CocCardSerializer(serializers.Serializer):
@@ -456,7 +480,8 @@ class HistoryRowSerializer(serializers.ModelSerializer):
 
 
 class ObstetricHistorySerializer(serializers.Serializer):
-    totals = ObstetricSummarySerializer()
+    totals = ObstetricSummarySerializer(help_text="As stored on this pregnancy, or else counted")
+    recorded = ObstetricCountSerializer(help_text="Counted from the earlier pregnancies in the system only")
     not_recorded = serializers.ListField(
         child=serializers.IntegerField(), help_text="Earlier pregnancies whose outcome is not recorded"
     )

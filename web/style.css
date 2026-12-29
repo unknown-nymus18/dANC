@@ -47,6 +47,9 @@ input, select, textarea { font: inherit; width: 100%; padding: .4rem .55rem; bor
 input[type=checkbox] { width: auto; }
 .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: .9rem 1rem; margin: 1rem 0; }
 .narrow .fields { grid-template-columns: 1fr; }
+.duration { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+.duration label { display: flex; align-items: center; gap: .4rem; font-weight: 400; }
+.duration input { min-width: 0; }
 .help { font-size: .82rem; color: var(--soft); }
 .error { color: var(--bad); font-size: .875rem; white-space: pre-wrap; }
 .error.box { background: var(--bad-bg); padding: .6rem .8rem; border-radius: 6px; }
@@ -67,3 +70,70 @@ dialog::backdrop { background: rgb(15 35 33 / .5); }
 .spouse-contact { margin-top: .4rem; padding: .45rem .6rem; background: var(--page); border-radius: 6px; font-size: .9rem; }
 .baby { border-top: 1px solid var(--line); }
 .baby .head { margin-bottom: 0; }
+
+/* Danger alerts. The red ring is the red pen that the MCH Record Book asks for on abnormal results. */
+.alerts { --pen: #c90016; --amber: #ffc21a; background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 1.25rem 1.5rem 1.4rem; }
+.alerts.high { border: 4px solid var(--pen); }
+.alerts.watch { border: 4px solid var(--amber); }
+.alerts h2 { font-size: 1.5rem; line-height: 1.2; font-weight: 700; }
+.alerts.high h2, .alerts.watch h2 { margin: -1.25rem -1.5rem 0; padding: .8rem 1.5rem .9rem; }
+.alerts.high h2 { background: var(--pen); color: #fff; font-size: 2rem; font-weight: 800; }
+.alerts.watch h2 { background: var(--amber); color: #1d1300; font-size: 1.35rem; }
+.alerts h2 + p { margin-top: .9rem; color: var(--ink); }
+.alerts.calm h2 { font-size: 1.1rem; }
+.alerts h3 { margin: 1.4rem 0 .35rem; font-size: .95rem; }
+.alerts ul { list-style: none; margin: 0; padding: 0; }
+.alerts p { margin: .1rem 0 0; color: var(--soft); max-width: 60ch; }
+
+.findings li, .history li { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr) auto; column-gap: 1.5rem; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.findings li { align-items: center; padding: .6rem 0; }
+.history li { align-items: baseline; padding: .45rem 0; }
+.meaning a, .meaning strong { color: var(--ink); font-weight: 600; text-decoration-color: #9fb0ad; text-underline-offset: .2em; }
+.meaning a:hover { text-decoration-color: currentColor; }
+.findings .meaning a, .findings .meaning strong { font-size: 1.1rem; }
+
+.reading { text-align: center; }
+.mark { position: relative; display: inline-block; min-width: 4.4rem; padding: .55rem 1.3rem .45rem; }
+.mark b { font: 600 1.6rem/1.15 Bahnschrift, "DIN Alternate", "Roboto Condensed", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.mark svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.mark path { fill: none; stroke: var(--pen); stroke-width: 2.5; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+
+/* A danger in this pregnancy is a solid red row. The reading sits on white, so that its ring still shows. */
+.findings li { padding: .7rem 1rem .7rem .5rem; border-top: 0; margin-top: 4px; }
+.findings li.high { background: var(--pen); color: #fff; }
+.findings li.watch { background: var(--amber); color: #1d1300; }
+.findings li.high .mark { background: #fff; border-radius: 4px; }
+.findings li.high .mark b { color: var(--pen); }
+.findings li :is(p, a, strong, .unit, .when, .level) { color: inherit; }
+.findings li a { text-decoration-color: currentColor; }
+.findings li a:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+.unit { display: block; font-size: .82rem; color: var(--soft); }
+.source { color: var(--soft); }
+.figure { margin-left: .35rem; font-weight: 600; }
+
+.when { text-align: right; font-size: .875rem; color: var(--soft); }
+.when time { display: block; white-space: nowrap; }
+.when .level { font-weight: 800; }
+.findings .level { font-size: 1.05rem; }
+.history .level { display: inline-block; padding: .1rem .6rem; border-radius: 3px; background: var(--amber); color: #1d1300; }
+.history li.high .level { background: var(--pen); color: #fff; }
+.history li.high :is(a, strong) { color: var(--pen); }
+
+/* Like the lines in the book that nobody has filled in */
+.gaps ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: .35rem 2rem; }
+.gaps li { display: flex; align-items: baseline; gap: .5rem; }
+.gaps li::after { content: ""; flex: 1; min-width: 1.5rem; border-bottom: 2px dotted #9fb0ad; }
+
+@media (max-width: 620px) {
+  .alerts { padding: 1rem; }
+  .alerts.high h2, .alerts.watch h2 { margin: -1rem -1rem 0; padding: .7rem 1rem .8rem; }
+  .alerts.high h2 { font-size: 1.7rem; }
+  .findings li { grid-template-columns: 6.5rem minmax(0, 1fr); column-gap: .9rem; }
+  .history li { grid-template-columns: minmax(0, 1fr) auto; }
+  .history .source { grid-column: 1 / -1; font-size: .875rem; }
+  .mark { padding: .5rem .9rem .4rem; min-width: 3.6rem; }
+  .mark b { font-size: 1.25rem; }
+  .findings .reading { grid-row: 1 / span 2; }
+  .findings .meaning { align-self: end; }
+  .findings .when { grid-column: 2; align-self: start; text-align: left; display: flex; gap: .6rem; }
+}

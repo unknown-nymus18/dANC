@@ -19,6 +19,19 @@ class Pregnancy(BaseModel):
 
     mother = models.ForeignKey(Mother, models.PROTECT, related_name="pregnancies")
     pregnancy_no = models.PositiveSmallIntegerField(help_text="1st, 2nd, 3rd ...")
+
+    # The totals at the top of the book's Obstetric History page (guide p.13), as the mother tells them. They are about
+    # what came before this pregnancy. The number of pregnancies is pregnancy_no. Empty: counted from the records.
+    births = models.PositiveSmallIntegerField(
+        "number of births", null=True, blank=True, help_text="Before this pregnancy. Twins count as one birth."
+    )
+    spontaneous_abortions = models.PositiveSmallIntegerField(
+        "number of spontaneous abortions", null=True, blank=True, help_text="Miscarriages before this pregnancy"
+    )
+    induced_abortions = models.PositiveSmallIntegerField(
+        "number of induced abortions", null=True, blank=True, help_text="Before this pregnancy"
+    )
+
     pregnancy_problems = models.TextField(null=True, blank=True, help_text="For example PIH or APH")
 
     class Meta:
@@ -36,6 +49,12 @@ class Pregnancy(BaseModel):
 
     def __str__(self):
         return f"{self.mother}, pregnancy {self.pregnancy_no}"
+
+    def clean(self):
+        ended = (self.births or 0) + (self.spontaneous_abortions or 0) + (self.induced_abortions or 0)
+        if self.pregnancy_no and ended >= self.pregnancy_no:
+            message = f"Births and abortions add up to {ended}, so with this one she has had at least {ended + 1} pregnancies."
+            raise ValidationError({"pregnancy_no": message})
 
 
 class EddMethod(models.TextChoices):
@@ -62,9 +81,16 @@ class AntenatalRegistration(BaseModel):
     # Infant feeding of the last child. All empty for a first pregnancy.
     last_child_breastfed = models.BooleanField(null=True, blank=True)
     last_child_exclusive_bf = models.BooleanField("last child exclusively breastfed", null=True, blank=True)
-    exclusive_bf_months = models.DecimalField(max_digits=3, decimal_places=1, null=True, blank=True)
-    exclusive_bf_short_reason = models.TextField(null=True, blank=True, help_text="Why none, or why under 6 months")
-    total_bf_months = models.PositiveSmallIntegerField(null=True, blank=True)
+    exclusive_bf_months = models.DecimalField(
+        "months of exclusive breastfeeding", max_digits=3, decimal_places=1, null=True, blank=True
+    )
+    exclusive_bf_short_reason = models.TextField(
+        "reason for not breastfeeding exclusively for 6 months",
+        null=True,
+        blank=True,
+        help_text="Why none, or why under 6 months",
+    )
+    total_bf_months = models.PositiveSmallIntegerField("total months of breastfeeding", null=True, blank=True)
 
     class Meta:
         db_table = "antenatal_registration"
@@ -81,7 +107,7 @@ class AntenatalRegistration(BaseModel):
                 "antenatal_registration",
                 "exclusive_bf_months",
                 Q(last_child_exclusive_bf=True),
-                "Months of exclusive breastfeeding need last_child_exclusive_bf to be true.",
+                "Fill in the months of exclusive breastfeeding only when the last child was exclusively breastfed.",
             ),
             models.CheckConstraint(
                 name="antenatal_registration_edd_has_source",
