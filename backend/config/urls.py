@@ -3,15 +3,20 @@ from django.urls import include, path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 from accounts.mother_login import CodeLoginView, MotherLogoutView, MotherMeView, RequestCodeView
+from accounts.staff import SetPasswordView, StaffCodeView
 from accounts.views import LoginView, LogoutView, admin_login
 from antenatal.api.mother_book import MotherBookView
 
 admin.site.site_header = admin.site.site_title = "Digital Antenatal System"
+# It shows the patients of every facility, so it is for administrators only
+admin.site.has_permission = lambda request: request.user.is_active and request.user.is_staff and request.user.is_superuser
 
 urlpatterns = [
     path("admin/login/", admin_login),  # before admin/, so it replaces the login page there
     path("admin/", admin.site.urls),
     path("api/login/", LoginView.as_view(), name="login"),
+    path("api/login/request-code/", StaffCodeView.as_view(), name="staff-request-code"),
+    path("api/login/set-password/", SetPasswordView.as_view(), name="staff-set-password"),
     path("api/logout/", LogoutView.as_view(), name="logout"),
     path("api/mother/request-code/", RequestCodeView.as_view(), name="mother-request-code"),
     path("api/mother/login/", CodeLoginView.as_view(), name="mother-login"),

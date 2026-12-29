@@ -1,5 +1,8 @@
 from django.contrib import admin
 
+from accounts import access
+from accounts.models import AccessEntry
+
 from . import models
 from .phones import standard_search
 
@@ -9,6 +12,12 @@ class ReadableAdmin(admin.ModelAdmin):
 
     def get_autocomplete_fields(self, request):
         return [f.name for f in self.model._meta.fields if f.is_relation]
+
+    def get_object(self, request, object_id, from_field=None):
+        record = super().get_object(request, object_id, from_field)
+        if record is not None:
+            access.log(request.user, [record], AccessEntry.How.OPEN)
+        return record
 
     def get_readonly_fields(self, request, obj=None):
         """A registration's id is its pregnancy. Changing it would save a second copy, not move the record."""
@@ -77,7 +86,7 @@ class MotherAdmin(ReadableAdmin):
     list_display = ["full_name", "age", "nhis_no", "telephone", "district"]
     list_filter = ["region"]
     search_fields = ["full_name", "nhis_no", "telephone"]
-    inlines = [SpouseInline, TdInline]
+    inlines = [SpouseInline]
 
     def get_search_results(self, request, queryset, search_term):
         return super().get_search_results(request, queryset, standard_search(search_term))
@@ -88,6 +97,7 @@ class PregnancyAdmin(ReadableAdmin):
     list_display = ["mother", "pregnancy_no"]
     list_select_related = ["mother"]
     search_fields = ["mother__full_name", "mother__nhis_no"]
+    inlines = [TdInline]
 
 
 @admin.register(models.AntenatalRegistration)

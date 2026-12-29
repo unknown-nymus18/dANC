@@ -53,6 +53,8 @@ input[type=checkbox] { width: auto; }
 .help { font-size: .82rem; color: var(--soft); }
 .error { color: var(--bad); font-size: .875rem; white-space: pre-wrap; }
 .error.box { background: var(--bad-bg); padding: .6rem .8rem; border-radius: 6px; }
+.cautions { margin: .75rem 0; padding: .8rem 1rem; border-radius: 6px; background: #fff0b8; border-left: 6px solid #ffc21a; }
+.cautions ul { margin: 0 0 .75rem; padding-left: 1.2rem; }
 .tick { font-weight: 400; display: flex; gap: .5rem; align-items: baseline; margin: .25rem 0; }
 
 dialog { width: min(820px, 94vw); max-height: 90vh; border: 0; border-radius: 10px; padding: 1.25rem 1.5rem; color: inherit; }
@@ -70,6 +72,13 @@ dialog::backdrop { background: rgb(15 35 33 / .5); }
 .spouse-contact { margin-top: .4rem; padding: .45rem .6rem; background: var(--page); border-radius: 6px; font-size: .9rem; }
 .baby { border-top: 1px solid var(--line); }
 .baby .head { margin-bottom: 0; }
+
+/* What a link from an alert is about, see place.jsx. The margins keep it clear of the bars that stay on screen. */
+.found { background: #fff0b8; box-shadow: 0 0 0 5px #fff0b8; border-radius: 2px; scroll-margin: 5rem 0; }
+.card.found { background: var(--card); box-shadow: 0 0 0 4px #ffc21a; border-radius: 8px; }
+.card { scroll-margin-top: 1rem; }
+li:has(.to-place) { position: relative; cursor: pointer; }
+.to-place::after { content: ""; position: absolute; inset: 0; }
 
 /* Danger alerts. The red ring is the red pen that the MCH Record Book asks for on abnormal results. */
 .alerts { --pen: #c90016; --amber: #ffc21a; background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 1.25rem 1.5rem 1.4rem; }
@@ -196,6 +205,7 @@ dialog::backdrop { background: rgb(15 35 33 / .5); }
 .dangers li .value { float: right; margin-left: .75rem; font-weight: 700; }
 .dangers li.danger { background: #c90016; border-color: #c90016; color: #fff; }
 .dangers li.watch { background: #ffc21a; border-color: #ffc21a; color: #1d1300; }
+.dangers li a { color: inherit; text-underline-offset: .2em; }
 .dangers .signs { list-style: disc; padding-left: 1.2rem; gap: .15rem; }
 .dangers .signs li { padding: 0; border: 0; }
 .dangers summary { cursor: pointer; font-weight: 600; }
@@ -233,7 +243,12 @@ dialog::backdrop { background: rgb(15 35 33 / .5); }
   .book-tabs button { flex: 1 0 auto; min-width: 0; padding: .65rem .55rem; border-left: 0; border-top: 6px solid var(--part); border-radius: 0; text-align: center; }
   .sheet { grid-row: 3; min-height: 0; border-right: 1px solid var(--line); border-top: 4px solid var(--part); scroll-margin-top: 3.4rem; }
   .spread { grid-template-columns: minmax(0, 1fr); }
+  .sheet [id] { scroll-margin-top: 4.5rem; }
   .leaf, .sheet > section { padding: 1.2rem 1rem 1.4rem; }
   .leaf + .leaf { border-left: 0; border-top: 1px solid var(--line); }
   .sheet .next-visit { padding: .8rem 1rem .9rem; }
 }
+
+/* Covers an HIV result, see Private.jsx */
+.show { padding: .1rem .6rem; font-size: .875rem; }
+.alerts .show { margin-left: .4rem; color: var(--ink); background: #fff; }

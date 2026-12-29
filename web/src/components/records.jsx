@@ -4,6 +4,8 @@ import { useState } from "react";
 import { api, fieldsOf } from "../api.js";
 import { useApp, useLoad } from "../context.js";
 import { lookUp, words } from "../fields.js";
+import { usePlace } from "../place.jsx";
+import Private, { isPrivate } from "./Private.jsx";
 import { openRecordForm } from "./RecordForm.jsx";
 
 export function AddButton({ text, ...options }) {
@@ -36,10 +38,11 @@ function DeleteButton({ path, id, deleted }) {
   return <button type="button" className="danger" onClick={() => app.attempt(remove)}>Delete</button>;
 }
 
-/** A white block with a title, and buttons on the right. */
-export function Card({ title, buttons, children }) {
+/** A white block with a title, and buttons on the right. id: the section's name, for links that open the page there. */
+export function Card({ id, title, buttons, children }) {
+  const { mark } = usePlace();
   return (
-    <section className="card">
+    <section id={id} className={`card ${id ? mark(id) : ""}`}>
       <div className="head"><h2>{title}</h2>{buttons}</div>
       {children}
     </section>
@@ -49,9 +52,11 @@ export function Card({ title, buttons, children }) {
 /**
  * A table of records with paging, and buttons to add, edit and delete.
  * columns: names of fields. open: gives the address of a record's own page. add: null for no button. extra: one more button.
+ * covered: the columns that stay covered in rows about HIV.
  */
-export function RecordTable({ title, path, params = {}, columns, fixed = {}, pk = "id", open, add = "Add", start, saved, extra, empty = "Nothing here yet." }) {
+export function RecordTable({ title, path, params = {}, columns, fixed = {}, pk = "id", open, add = "Add", start, saved, extra, covered = [], empty = "Nothing here yet." }) {
   const app = useApp();
+  const place = usePlace();
   const load = async (page) => {
     const fields = await fieldsOf(path);
     const reply = await api("GET", path, { params: { ...params, page } });
@@ -63,12 +68,20 @@ export function RecordTable({ title, path, params = {}, columns, fixed = {}, pk 
     }
     return { page, fields, reply, rows };
   };
-  const first = useLoad(`table ${path} ${JSON.stringify(params)}`, () => load(1));
+  const first = useLoad(`table ${path} ${JSON.stringify(params)}`, async () => {
+    let shown = await load(1);
+    // A link to one record opens the page of the table that it is on
+    const isHere = () => shown.rows.some(({ record }) => record[pk] === place.record);
+    if (place.section !== path || !place.record || isHere()) return shown;
+    const start = shown;
+    while (shown.reply.next && !isHere()) shown = await load(shown.page + 1);
+    return isHere() ? shown : start;
+  });
   const [{ page, fields, reply, rows }, setShown] = useState(first);
   const turn = (to) => app.attempt(async () => setShown(await load(to)));
 
   return (
-    <Card title={title} buttons={<>{fields && add && <AddButton text={add} {...{ path, fixed, start, saved }} />}{extra}</>}>
+    <Card id={path} title={title} buttons={<>{fields && add && <AddButton text={add} {...{ path, fixed, start, saved }} />}{extra}</>}>
       {rows.length ? (
         <div className="scroll">
           <table>
@@ -77,8 +90,12 @@ export function RecordTable({ title, path, params = {}, columns, fixed = {}, pk 
             </thead>
             <tbody>
               {rows.map(({ record, texts }) => (
-                <tr key={record[pk]}>
-                  {texts.map((text, i) => <td key={columns[i]}>{open && i === 0 ? <a href={open(record)}>{text}</a> : text}</td>)}
+                <tr key={record[pk]} className={place.mark(path, record[pk])}>
+                  {texts.map((text, i) => (
+                    <td key={columns[i]}>
+                      {open && i === 0 ? <a href={open(record)}>{text}</a> : covered.includes(columns[i]) && isPrivate(texts[0]) ? <Private>{text}</Private> : text}
+                    </td>
+                  ))}
                   <td className="actions">
                     {fields && <><EditButton {...{ path, record, fixed }} id={record[pk]} /> <DeleteButton path={path} id={record[pk]} /></>}
                   </td>
@@ -99,22 +116,23 @@ export function RecordTable({ title, path, params = {}, columns, fixed = {}, pk 
   );
 }
 
-/** Names and values next to each other. items: [name, value] pairs. */
-export const Details = ({ items }) => <dl>{items.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>;
+/** Names and values next to each other. items: [name, value, field], where field is only needed to mark one. */
+export const Details = ({ items, marked }) => <dl>{items.map(([name, value, field]) => <div key={name} className={marked && field === marked ? "found" : ""}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>;
 
 /** One record with all its values. texts: what to show for a field in place of its value. */
 export function RecordCard({ title, path, id, record, fixed = {}, hidden = [], texts = {}, deleted }) {
+  const place = usePlace();
   const { fields, items } = useLoad(`card ${path} ${id}`, async () => {
     const fields = await fieldsOf(path);
     const items = [];
     for (const [name, value] of Object.entries(record)) {
       if (name === "id" || name in fixed || hidden.includes(name) || value === null) continue;
-      items.push([fields?.[name]?.label || words(name), texts[name] ?? (await lookUp(name, value, fields?.[name]))]);
+      items.push([fields?.[name]?.label || words(name), texts[name] ?? (await lookUp(name, value, fields?.[name])), name]);
     }
     return { fields, items };
   });
   const buttons = fields && <div className="row"><EditButton {...{ path, id, record, fixed }} /><DeleteButton {...{ path, id, deleted }} /></div>;
-  return <Card title={title} buttons={buttons}>{items.length ? <Details items={items} /> : <p className="soft">No details filled in.</p>}</Card>;
+  return <Card id={path} title={title} buttons={buttons}>{items.length ? <Details items={items} marked={place.section === path ? place.field : null} /> : <p className="soft">No details filled in.</p>}</Card>;
 }
 
 /** In place of a record that is not there yet: what is missing, and the button to add it. */

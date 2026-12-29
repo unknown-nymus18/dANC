@@ -114,7 +114,7 @@ def coc_card(registration):
         "anc_visits": routine.count(),
         "anc1_by_12_weeks": bool(first and by_12_weeks(first)),
         "ipt_doses": visits.filter(ipt_sp_given=True).count(),
-        "td_doses": registration.pregnancy.mother.td_vaccinations.count(),
+        "td_doses": registration.pregnancy.td_vaccinations.count(),
         "hb_tests": done.filter(test__code="HB").count(),
         "hiv_tests": done.filter(test__code="HIV").count(),
     }

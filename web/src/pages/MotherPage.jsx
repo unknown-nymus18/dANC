@@ -26,7 +26,6 @@ export default function MotherPage({ id }) {
         empty="None yet. Add the current pregnancy first, also when she has had others. Her earlier pregnancies are filled in there, under Obstetric history."
       />
       <RecordTable title="Spouses" path="spouses" {...hers} add="Add spouse" columns={["full_name", "is_current", "telephone", "occupation"]} />
-      <RecordTable title="Td vaccinations" path="td-vaccinations" {...hers} add="Add dose" columns={["dose_no", "given_on", "batch_no"]} />
     </>
   );
 }

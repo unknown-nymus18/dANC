@@ -55,6 +55,21 @@ class Pregnancy(BaseModel):
         if self.pregnancy_no and ended >= self.pregnancy_no:
             message = f"Births and abortions add up to {ended}, so with this one she has had at least {ended + 1} pregnancies."
             raise ValidationError({"pregnancy_no": message})
+        if self._state.adding and self.mother_id and self.pregnancy_no:
+            earlier = self.mother.pregnancies.filter(pregnancy_no__lt=self.pregnancy_no, delivery=None).first()
+            if earlier:
+                message = (
+                    f"How pregnancy {earlier.pregnancy_no} ended is not recorded. Open it and add its delivery first. "
+                    "The details can stay empty when they are unknown."
+                )
+                raise ValidationError({"pregnancy_no": message})
+
+    @property
+    def ended_on(self) -> date | None:
+        """The day of the birth or loss: of the last baby, when there are more. None when it is not known."""
+        delivery = getattr(self, "delivery", None)
+        days = [baby.outcome_date for baby in delivery.babies.all() if baby.outcome_date] if delivery else []
+        return max(days, default=None)
 
 
 class EddMethod(models.TextChoices):
@@ -77,6 +92,9 @@ class AntenatalRegistration(BaseModel):
     edd_method = models.CharField("EDD method", max_length=10, choices=EddMethod, null=True, blank=True)
     height_cm = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True)
     prior_contraception = models.CharField(max_length=200, null=True, blank=True)
+    on_co_trimoxazole = models.BooleanField(
+        "takes co-trimoxazole (Septrin)", null=True, blank=True, help_text="SP for malaria is normally not given with it"
+    )
 
     # Infant feeding of the last child. All empty for a first pregnancy.
     last_child_breastfed = models.BooleanField(null=True, blank=True)

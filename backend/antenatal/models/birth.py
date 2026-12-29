@@ -230,5 +230,11 @@ class Baby(BaseModel):
         born = delivery.pregnancy.mother.date_of_birth
         if registration:
             registration.check_day("outcome_date", self.outcome_date)
+            others = [b.outcome_date for b in delivery.babies.all() if b.outcome_date and b.pk != self.pk]
+            ended = max([self.outcome_date, *others])  # twins can be born on two days
+            later = registration.visits.filter(visit_date__gt=ended).order_by("-visit_date").first()
+            if later:
+                message = f"There is an antenatal visit after this, on {later.visit_date}. Correct one of the two dates."
+                raise ValidationError({"outcome_date": message})
         elif born and self.outcome_date <= born:
             raise ValidationError({"outcome_date": "This is before the mother was born."})

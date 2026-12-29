@@ -28,6 +28,9 @@ class AlertsTest(ApiTestCase):
         self.reply = self.get(f"mothers/{self.mother}/alerts")
         return {alert["title"]: alert for alert in self.reply["alerts"]}
 
+    def place(self, alert):
+        return alert["section"], alert["record"], alert["field"]
+
     def seen(self, weeks, **values):
         return self.visit(self.current, str(self.day(weeks)), **values)["id"]
 
@@ -66,6 +69,7 @@ class AlertsTest(ApiTestCase):
         self.assertEqual({a["level"] for a in found.values()}, {"high"})
         self.assertEqual((found["Protein in the urine"]["visit"], found["Protein in the urine"]["value"]), (visit, "++"))
         self.assertEqual((found["High blood pressure"]["value"], found["High blood pressure"]["unit"]), ("150/85", "mmHg"))
+        self.assertEqual(self.place(found["High blood pressure"]), ("visits", visit, "bp_systolic"))
         # Normal later on: still shown, as something to watch, and the two together stay serious
         self.seen(32, bp_systolic=120, bp_diastolic=80, urine_protein="negative")
         found = self.alerts()
@@ -124,6 +128,12 @@ class AlertsTest(ApiTestCase):
         self.assertEqual(found["Problems in an earlier pregnancy"]["level"], "high")
         small = found["Earlier small baby"]
         self.assertEqual((small["value"], small["unit"], small["pregnancy_no"]), ("2.1", "kg", 1))
+        baby = m.Baby.objects.get(outcome="stillbirth")
+        self.assertEqual(self.place(small), ("babies", baby.pk, None))
+        self.assertEqual(self.place(found["Earlier stillbirth"]), ("babies", baby.pk, None))
+        self.assertEqual(self.place(found["Earlier preterm birth"]), ("deliveries", baby.delivery_id, "gestation_weeks"))
+        self.assertEqual(self.place(found["Problems in an earlier pregnancy"]), ("pregnancies", baby.delivery_id, None))
+        self.assertEqual(self.place(found["Repeated miscarriages"]), ("history", None, None))
         levels = [alert["level"] for alert in self.reply["alerts"]]
         self.assertEqual(levels, sorted(levels))  # high before watch
 
@@ -133,13 +143,16 @@ class AlertsTest(ApiTestCase):
         self.assertEqual(list(self.alerts()), ["Many births"])
 
     def test_checklist_and_age(self):
-        m.Mother.objects.filter(pk=self.mother).update(date_of_birth=self.today - timedelta(days=365 * 16))
+        m.Mother.objects.filter(pk=self.mother).update(date_of_birth=self.today - timedelta(days=365 * 17))
         for category, name, details in [("medical_surgical", "Diabetes", None), ("medical_surgical", "HIV infection", None), ("social_risk", "Smoking", "5 a day"), ("family_history", "Hypertension", None)]:
             item = m.ChecklistItem.objects.get(category=category, name=name).pk
             self.post("checklist-answers", {"registration": self.current, "item": item, "is_flagged": True, "details": details})
         found = self.alerts()
         self.assertEqual(set(found), {"Diabetes", "HIV history", "Smokes", "Illness in the family", "Young mother"})
         self.assertEqual((found["Diabetes"]["level"], found["Smokes"]["detail"]), ("high", "5 a day"))
+        answer = m.ChecklistAnswer.objects.get(item__name="Diabetes")
+        self.assertEqual(self.place(found["Diabetes"]), ("checklist-answers", answer.pk, None))
+        self.assertEqual(self.place(found["Young mother"]), ("mothers", None, "age"))
 
     def test_what_carries_over_to_the_next_pregnancy(self):
         self.seen(30, bp_systolic=170, bp_diastolic=100, urine_protein="+++")

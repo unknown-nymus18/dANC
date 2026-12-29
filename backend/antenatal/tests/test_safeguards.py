@@ -34,7 +34,8 @@ class DatesTest(ApiTestCase):
         mother, pregnancy = self.register()
         self.post("mothers", {"full_name": "Z", "date_of_birth": "2090-01-01"}, 400)
         self.post("mothers", {"full_name": "Z", "date_of_birth": "0016-01-01"}, 400)
-        self.post("td-vaccinations", {"mother": mother, "dose_no": 1, "given_on": "2090-01-01"}, 400)
+        self.post("td-vaccinations", {"pregnancy": pregnancy, "dose_no": 1, "given_on": "2090-01-01"}, 400)
+        self.post("td-vaccinations", {"pregnancy": pregnancy, "dose_no": 1, "given_on": "2015-01-01"}, 400)
         self.post("scans", {"registration": pregnancy, "scanned_on": "2015-01-01"}, 400)
         hb = m.LabTest.objects.get(code="HB").pk
         self.post("lab-results", {"registration": pregnancy, "test": hb, "sampled_on": "2090-01-01"}, 400)
@@ -88,7 +89,7 @@ class MixUpTest(ApiTestCase):
             ("pregnancies", None, "mother", other),
             ("visits", None, "registration", second),
             ("spouses", {"mother": mother, "full_name": "Kofi"}, "mother", other),
-            ("td-vaccinations", {"mother": mother, "dose_no": 1}, "mother", other),
+            ("td-vaccinations", {"pregnancy": pregnancy, "dose_no": 1}, "pregnancy", second),
             ("checklist-answers", {**reg, "item": 1, "is_flagged": True}, "registration", second),
             ("lab-results", {**reg, "test": hb, "sampled_on": "2016-05-17"}, "registration", second),
             ("scans", {**reg, "scanned_on": "2016-05-17"}, "registration", second),
@@ -124,7 +125,7 @@ class MixUpTest(ApiTestCase):
 class SigningTest(ApiTestCase):
     def setUp(self):
         super().setUp()
-        self.doctor = m.HealthWorker.objects.create(full_name="Dr Owusu", cadre="doctor")
+        self.doctor = m.HealthWorker.objects.create(full_name="Dr Owusu", cadre="doctor", facility=self.facility)
         _, self.pregnancy = self.register()
 
     def test_people_sign_as_themselves(self):
@@ -144,10 +145,9 @@ class SigningTest(ApiTestCase):
         self.assertEqual(self.client.patch(url, {"health_worker": self.doctor.pk}, format="json").status_code, 400)
 
     def test_login_without_a_health_worker_cannot_sign(self):
-        user = get_user_model().objects.create_user("clerk", password="x")
-        user.groups.set(self.user.groups.all())
-        self.client.force_authenticate(user)
-        self.visit(self.pregnancy, "2016-05-17", expect=400)
+        self.client.force_authenticate(get_user_model().objects.create_superuser("clerk", password="x"))
+        reply = self.visit(self.pregnancy, "2016-05-17", expect=400, health_worker=None)
+        self.assertIn("health_worker", reply)
 
     def test_administrator_may_name_anyone(self):
         self.client.force_authenticate(get_user_model().objects.create_superuser("admin", password="x"))
@@ -239,8 +239,8 @@ class SpeedTest(ApiTestCase):
         _, pregnancy = self.register()
         for day in range(1, 6):
             self.post("nutrition-counselling", {"visit": self.visit(pregnancy, f"2016-06-0{day}")["id"]})
-        # The count, the rows, and a savepoint opened and closed around the request
-        with self.assertNumQueries(4):
+        # The count, the rows, a savepoint opened and closed around the request, and three for the log of who saw whom
+        with self.assertNumQueries(7):
             self.assertEqual(self.get("nutrition-counselling")["count"], 5)
 
 

@@ -1,10 +1,13 @@
 from rest_framework.routers import DefaultRouter
 
+from accounts.staff import StaffViewSet
+
 from . import views
 
 router = DefaultRouter()
 router.register("facilities", views.HealthFacilityViewSet)
 router.register("health-workers", views.HealthWorkerViewSet)
+router.register("staff", StaffViewSet, basename="staff")
 router.register("mothers", views.MotherViewSet)
 router.register("spouses", views.SpouseViewSet)
 router.register("td-vaccinations", views.TdVaccinationViewSet)

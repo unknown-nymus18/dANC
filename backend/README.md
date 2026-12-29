@@ -18,7 +18,7 @@ Open `.env` and fill in `DJANGO_SECRET_KEY`. The file shows the command that mak
 
 ```bash
 python manage.py migrate           # creates the tables and fills the lab tests, checklists and topics
-python manage.py create_roles      # creates the "Health worker" group
+python manage.py create_roles      # creates the groups "Health worker" and "In charge"
 python manage.py createsuperuser   # your administrator login
 python manage.py runserver
 ```
@@ -61,16 +61,49 @@ has one current spouse and that a facility is not listed twice, because MariaDB 
 
 ## Add a health worker
 
-In the admin site, add the facility and the health worker. Then add a user, choose that health worker,
-and put the user in the "Health worker" group. They can read everything, and add and edit patient records.
-They cannot delete records, or change facilities, staff and reference lists.
+On the website, open **Staff** and add their name, phone number, job and facility. That also makes their login. They
+choose a password on the login page with a code texted to that number, and then log in with the number and password. A
+forgotten password works the same way. **Remove access** logs someone out at once, and what they recorded stays.
+
+They can read, add and edit the patient records of their own facility. They cannot delete records, or change facilities,
+staff and reference lists. Someone who is **in charge** can also add and remove staff of their own facility. Only an administrator
+can change facilities and the other lists, or move a person to another facility, which also logs that person out.
+
+An administrator (`createsuperuser`) logs in with a username, and can never get in with a texted code. A forgotten one is
+changed with `python manage.py changepassword <username>`.
+
+In the API these are `staff/`, `staff/<id>/remove-access/` and `staff/<id>/give-access/`, for whoever is in charge, and
+`login/request-code/` and `login/set-password/`, for anyone. A staff code lasts 10 minutes.
 
 They sign visits, progress notes and nutrition counselling only as themselves. Leave `health_worker` out and the API
 fills it in. Someone who may edit the staff list can name any health worker, for example to copy in an old paper book.
 
+## Who sees which mother
+
+Everyone on the staff works at one facility, and sees the whole record of each mother who belongs to it. A mother belongs
+to the facility that added her, and to each one that registered her, saw her at a visit, or delivered her in a registered
+pregnancy. That lasts, also after she goes elsewhere. Administrators see everyone.
+
+The page **Visits** lists only a person's own visits: those they signed, or wrote a note or nutrition counselling for.
+Whoever is in charge sees all visits of the facility's mothers there. On a mother's own page, everyone who can open her
+sees all her visits, because missing one could harm her.
+
+For a mother from another facility, press **Mother from another facility** on the page **Mothers**, and give her exact
+phone or NHIS number and a reason. Her record opens at once, for that person only, for 24 hours. Recording a visit at the
+own facility makes it last. A person can try 20 numbers an hour.
+
+**Access entries** in the admin site list who saw whose record and when, at most once an hour for each mother: opened, seen
+in a list, or opened from another facility with the reason. Someone must look at it now and then. Lists in the admin site
+itself are not written down, and only administrators can log in there.
+
+The same woman can get two records when another facility adds her without a phone or NHIS number, because nobody is told
+that another facility knows her name. A phone or NHIS number that is in use is always refused.
+
+The rules are in `accounts/access.py`. In the API, opening is `POST /api/mothers/open/` with `number` and `reason`.
+
 ## Use the API
 
-Send a username and password to `POST /api/login/`, then send the token with every request:
+Send a `username` (or phone number) and `password` to `POST /api/login/`, then send the token with every request:
 `Authorization: Token <token>`. The token stops working at `expires_at` (12 hours, set by `DJANGO_TOKEN_HOURS`).
 
 That login is for staff. Mothers have their own, below.
@@ -110,12 +143,12 @@ For another company, write a function `send(telephone, code)` and name it in `SM
 
 | Step | Endpoint |
 | --- | --- |
-| 1. Mother, spouse, earlier Td doses | `mothers/`, `spouses/`, `td-vaccinations/` |
+| 1. Mother, spouse | `mothers/`, `spouses/` |
 | 2. Each past pregnancy and how it ended | `pregnancies/`, `deliveries/`, `babies/` |
 | 3. This pregnancy and its MCH book | `pregnancies/`, `registrations/` |
 | 4. First-visit history and exam | `checklist-items/`, `checklist-answers/` |
 | 5. Each visit | `visits/`, `visit-counselling/`, `nutrition-counselling/`, `progress-notes/` |
-| 6. Tests and scans | `lab-tests/`, `lab-results/`, `scans/` |
+| 6. Tests, scans and tetanus-diphtheria (Td) doses | `lab-tests/`, `lab-results/`, `scans/`, `td-vaccinations/` |
 | 7. The birth | `deliveries/`, `babies/` |
 
 - `pregnancies/<id>/history/` is the obstetric history of that pregnancy: the pregnancies before it, and the totals.
@@ -130,11 +163,26 @@ For another company, write a function `send(telephone, code)` and name it in `SM
   limits are at the top of `antenatal/alerts.py`. **Have a clinician confirm them before real use.**
 - `checklist-answers/` and `visit-counselling/` also accept a list, saved in full or not at all.
 - `registrations/<id>/summary/` gives the due date, BMI, desired weight, obstetric totals and CoC card.
+- `visits/` without `?registration=` holds only your own visits, see above.
+- Every list and record only covers the mothers you can see. Anything else is answered as if it does not exist.
 - `mothers/?search=` looks in the name, NHIS number, telephone, serial number and registration number.
 - No two mothers can have the same `telephone`. Numbers are stored as `0200111222`, and a search finds them however they
   are typed (`+233 20 011 1222`). Foreign numbers start with `+`. Leave it empty for a mother without a phone.
 - The id of a registration or delivery is the id of its pregnancy.
-- Dates in the future are refused, and so are visits, scans and births outside the pregnancy (0 to 45 weeks).
+- Each pregnancy has its own tetanus-diphtheria (Td) doses, counted from 1.
+- The net, IPTp and deworming are ticked on the visit where they are given, which gives their date and gestational age.
+  The IPTp doses are numbered from the visit dates. The G6PD status is a lab result.
+- Dates in the future are refused, and so are visits, scans, lab results, Td doses and births outside the pregnancy
+  (0 to 45 weeks). Blood group, Rh, sickling and G6PD never change, so an older result is accepted.
+- Also refused: a visit after the birth, Td doses with dates out of order, a mother under 10, and a new pregnancy while
+  an earlier one has no delivery. Add an empty delivery when nothing is known about it.
+- What is unusual but possible is saved only with a reason: IPTp or deworming before 16 weeks, IPTp doses less than 4
+  weeks apart, IPTp with a G6PD defect or co-trimoxazole, a skipped Td dose, a mother under 15 or over 50, and one with
+  the name and date of birth of another. The reply is 400 with `cautions`. Send the record again with that list as
+  `confirmed_cautions` and with a `caution_reason`. Both go to the audit trail. The admin site does not ask.
+- `python manage.py check_records` lists the saved records that do not follow these rules, mothers who belong to no
+  facility, and staff without one. It changes nothing.
+- The limits are in `antenatal/limits.py`. **Have a clinician confirm them before real use.**
 - A record cannot move to another mother or pregnancy. An administrator can correct a mistake in the admin site.
 - A reply of 409 means someone else saved a clashing record first, or that other records still use the one you delete.
 
@@ -145,9 +193,11 @@ For another company, write a function `send(telephone, code)` and name it in `SM
 | `antenatal/models/` | The 22 tables and their rules |
 | `antenatal/services.py` | Values that are calculated and never stored |
 | `antenatal/alerts.py` | The danger alerts and their limits |
+| `antenatal/limits.py`, `cautions.py` | The limits for records, and what is saved only with a reason |
 | `antenatal/api/` | Serializers, views, permissions and URLs |
 | `antenatal/admin.py` | The admin site |
 | `accounts/` | Staff logins, the mothers' login by text message, and the audit trail |
+| `accounts/access.py` | Who sees which mother, and the log of who opened her record |
 
 ## Tests
 
@@ -189,5 +239,5 @@ Changes made with SQL, `QuerySet.update()` or `bulk_create()` are not recorded.
 
 ## Before real patients use it
 
-- Any health worker can see every mother, at every facility, including HIV results. Decide whether that is right.
+- Decide who looks at the access entries, and how often.
 - Set `DJANGO_DEBUG=false`, use https and MySQL or PostgreSQL, and set up backups.

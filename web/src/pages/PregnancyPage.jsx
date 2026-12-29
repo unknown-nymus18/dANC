@@ -4,6 +4,7 @@ import ImportCare from "../components/ImportCare.jsx";
 import ObstetricHistory from "../components/ObstetricHistory.jsx";
 import { Card, Details, Heading, MissingRecord, RecordCard, RecordTable } from "../components/records.jsx";
 import { useApp, useLoad } from "../context.js";
+import { usePlace } from "../place.jsx";
 import { previousCare } from "../previousCare.js";
 
 export default function PregnancyPage({ id }) {
@@ -27,23 +28,25 @@ export default function PregnancyPage({ id }) {
           button="Register pregnancy" path="registrations" fixed={own} start={care?.start} note={care?.note}
         />
       )}
+      <RecordTable title="Tetanus-diphtheria vaccinations" path="td-vaccinations" params={own} fixed={own} add="Add dose" columns={["dose_no", "given_on", "batch_no"]} />
       <Delivery id={id} pregnancy={pregnancy} />
     </>
   );
 }
 
 function Summary({ id }) {
+  const { fieldOf } = usePlace();
   const { edd, booking_bmi: bmi, coc_card: coc } = useLoad("summary", () => api("GET", `registrations/${id}/summary`));
   return (
-    <Card title="Summary">
-      <Details items={[
-        ["Due date", edd || "Unknown"],
-        ["BMI at booking", bmi ? `${bmi.bmi}${bmi.category ? ` (${bmi.category})` : ""}` : "Not available"],
+    <Card id="summary" title="Summary">
+      <Details marked={fieldOf("summary")} items={[
+        ["Due date", edd || "Unknown", "edd"],
+        ["BMI at booking", bmi ? `${bmi.bmi}${bmi.category ? ` (${bmi.category})` : ""}` : "Not available", "booking_bmi"],
         ["Desired weight at due date", bmi?.desired_weight_min_kg ? `${bmi.desired_weight_min_kg} to ${bmi.desired_weight_max_kg} kg` : "Not available"],
         ["Routine visits", coc.anc_visits],
         ["First visit by 12 weeks", coc.anc1_by_12_weeks ? "Yes" : "No"],
         ["IPTp doses", coc.ipt_doses],
-        ["Td doses", coc.td_doses],
+        ["Tetanus-diphtheria doses", coc.td_doses],
         ["Hb tests", coc.hb_tests],
         ["HIV tests", coc.hiv_tests],
       ]} />
@@ -64,7 +67,7 @@ function Registered({ id, pregnancy }) {
         columns={["visit_date", "visit_type", "anc_no", "gestation_weeks", "weight_kg", "bp_systolic", "bp_diastolic", "ipt_dose_no", "next_visit_date"]}
         open={(r) => `#/visits/${r.id}`} saved={(r) => app.go(`#/visits/${r.id}`)}
       />
-      <RecordTable title="Lab results" path="lab-results" {...its} add="Add lab result" columns={["test", "sampled_on", "option", "numeric_value", "is_pending", "is_abnormal"]} />
+      <RecordTable title="Lab results" path="lab-results" {...its} add="Add lab result" columns={["test", "sampled_on", "option", "numeric_value", "is_pending", "is_abnormal"]} covered={["option", "is_abnormal"]} />
       <RecordTable title="Scans" path="scans" {...its} add="Add scan" columns={["scanned_on", "gestational_age_days", "presentation", "placenta_location", "abnormality"]} />
       <Checklist registration={pregnancy.id} {...its} />
     </>

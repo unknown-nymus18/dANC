@@ -4,17 +4,37 @@ from datetime import timedelta
 from django.core.exceptions import ValidationError as DjangoValidationError
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
+from rest_framework.validators import UniqueValidator
+
+from accounts import access, audit
 
 from .. import models, services
+from ..cautions import cautions
 from ..phones import standard_phone
 
 
+def limit_links(serializer, fields):
+    """A record can only be linked to patients whom this person can open. Others are answered as if they do not exist."""
+    user = getattr(serializer.context.get("request"), "user", None)
+    for field in fields.values():
+        if isinstance(field, serializers.PrimaryKeyRelatedField) and not field.read_only:
+            field.queryset = access.visible(field.queryset.all(), user)
+    return fields
+
+
 class RecordSerializer(serializers.ModelSerializer):
-    """Runs the model's own rules, so the API, the admin site and the database agree."""
+    """Runs the model's own rules, so the API, the admin site and the database agree.
+
+    When something is unusual but possible, the reply is 400 with a list of `cautions`. Send the record again with that
+    list as `confirmed_cautions` and with a `caution_reason`. Both are written to the audit trail.
+    """
 
     # The link to the mother or pregnancy the record belongs to. Moving a record to someone else mixes up two
     # patients, so it is refused here. An administrator can correct a mistake in the admin site.
     belongs_to = None
+
+    def get_fields(self):
+        return limit_links(self, super().get_fields())
 
     def validate(self, attrs):
         Model = self.Meta.model
@@ -31,7 +51,30 @@ class RecordSerializer(serializers.ModelSerializer):
             record.validate_constraints()
         except DjangoValidationError as error:
             raise serializers.ValidationError(serializers.as_serializer_error(error)) from error
+        self._check_cautions(record)
         return attrs
+
+    def _check_cautions(self, record):
+        mothers = access.mothers_of(self.context["request"].user)
+        found = cautions(record, mothers)
+        if found and self.instance is not None:
+            before = cautions(self.instance, mothers)  # an edit of something else does not ask again
+            found = [text for text in found if text not in before]
+        self._confirmed = None
+        if not found:
+            return
+        sent = self.context["request"].data
+        sent = sent if hasattr(sent, "get") else {}
+        reason, confirmed = str(sent.get("caution_reason") or "").strip()[:500], sent.get("confirmed_cautions")
+        if len(reason) < 3 or not isinstance(confirmed, list) or any(text not in confirmed for text in found):
+            raise serializers.ValidationError({"cautions": found})
+        self._confirmed = {"cautions": [None, found], "reason": [None, reason]}
+
+    def save(self, **kwargs):
+        record = super().save(**kwargs)
+        if getattr(self, "_confirmed", None):
+            audit.write(record, "confirm", self._confirmed)
+        return record
 
 
 class SignedSerializer(RecordSerializer):
@@ -85,6 +128,17 @@ class SpouseSerializer(RecordSerializer):
         fields = "__all__"
 
 
+class OpenMotherSerializer(serializers.Serializer):
+    number = serializers.CharField(max_length=50, help_text="Her exact phone or NHIS number")
+    reason = serializers.CharField(max_length=500, min_length=5, help_text="Why you need her record. It is kept")
+
+
+class OpenedMotherSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    full_name = serializers.CharField()
+    open_until = serializers.DateTimeField(help_text="Longer when your facility records her registration or a visit")
+
+
 class MotherSerializer(RecordSerializer):
     age = serializers.ReadOnlyField()
     emergency_contact = EmergencyContactSerializer(read_only=True)
@@ -93,6 +147,22 @@ class MotherSerializer(RecordSerializer):
     class Meta:
         model = models.Mother
         fields = "__all__"
+        read_only_fields = ["added_by_facility"]
+
+    def get_fields(self):
+        fields = super().get_fields()
+        for name in ("telephone", "nhis_no"):
+            for validator in fields[name].validators:
+                if isinstance(validator, UniqueValidator):
+                    validator.message = "Another mother already has this number. If it is her, search for this number instead."
+        return fields
+
+    def create(self, data):
+        user = self.context["request"].user
+        facility = access.facility_of(user)
+        if facility is None and not user.is_superuser:
+            raise serializers.ValidationError("Your login has no facility yet. Ask an administrator to add it.")
+        return super().create({**data, "added_by_facility_id": facility})
 
     def to_internal_value(self, data):
         # Before the field checks, so that a number in use is reported on the telephone field
@@ -113,6 +183,9 @@ class AlertSerializer(serializers.Serializer):
     pregnancy = serializers.IntegerField(allow_null=True)
     pregnancy_no = serializers.IntegerField(allow_null=True)
     visit = serializers.IntegerField(allow_null=True)
+    section = serializers.CharField(help_text="Where it is written: the path of the record, or summary or history")
+    record = serializers.IntegerField(allow_null=True)
+    field = serializers.CharField(allow_null=True)
 
 
 class MotherAlertsSerializer(serializers.Serializer):
@@ -124,7 +197,7 @@ class MotherAlertsSerializer(serializers.Serializer):
 
 
 class TdVaccinationSerializer(RecordSerializer):
-    belongs_to = "mother"
+    belongs_to = "pregnancy"
 
     class Meta:
         model = models.TdVaccination
@@ -182,11 +255,17 @@ class CocCardSerializer(serializers.Serializer):
     hiv_tests = serializers.IntegerField()
 
 
+class MalariaSerializer(serializers.Serializer):
+    g6pd = serializers.CharField(allow_null=True, help_text="Her last result, from any pregnancy")
+    on_co_trimoxazole = serializers.BooleanField(allow_null=True)
+
+
 class RegistrationSummarySerializer(serializers.Serializer):
     edd = serializers.DateField(allow_null=True)
     booking_bmi = BookingBmiSerializer(allow_null=True)
     obstetric_history = ObstetricSummarySerializer()
     coc_card = CocCardSerializer()
+    malaria = MalariaSerializer()
 
 
 class ChecklistItemSerializer(RecordSerializer):
@@ -380,6 +459,9 @@ class PreviousPregnancySerializer(serializers.Serializer):
     pregnancy_problems = serializers.CharField(required=False, allow_blank=True, allow_null=True)
     delivery = PastDeliverySerializer(required=False)
     babies = PastBabySerializer(many=True, allow_empty=False, max_length=10)
+
+    def get_fields(self):
+        return limit_links(self, super().get_fields())
 
     def validate(self, attrs):
         if ("pregnancy" in attrs) == ("pregnancy_no" in attrs):

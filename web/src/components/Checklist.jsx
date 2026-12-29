@@ -15,7 +15,7 @@ export default function Checklist({ registration, params, fixed }) {
   const ask = () => app.openDialog("First-visit checklist", <ChecklistForm registration={registration} items={open} />);
   return (
     <RecordTable
-      title="First-visit checklist" path="checklist-answers" params={params} fixed={fixed} add={null} columns={["item", "is_flagged", "details"]}
+      title="First-visit checklist" path="checklist-answers" params={params} fixed={fixed} add={null} columns={["item", "is_flagged", "details"]} covered={["is_flagged", "details"]}
       extra={open.length > 0 && <button type="button" onClick={ask}>Fill in checklist</button>}
     />
   );

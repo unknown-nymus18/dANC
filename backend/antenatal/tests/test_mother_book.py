@@ -12,7 +12,7 @@ from rest_framework.test import APIClient
 from accounts.models import AuditEntry, MotherToken
 from antenatal import alerts
 from antenatal import models as m
-from antenatal.mother_dangers import PRIVATE, WORDS
+from antenatal.mother_dangers import PRIVATE, STAFF_ONLY, WORDS
 
 from .test_api import ApiTestCase
 
@@ -61,7 +61,7 @@ class MotherBookTest(ApiTestCase):
     def test_the_whole_book(self):
         m.Spouse.objects.create(mother=self.mother, full_name="Kofi", telephone="0244000111")
         m.Spouse.objects.create(mother=self.mother, full_name="Earlier", is_current=False)
-        m.TdVaccination.objects.create(mother=self.mother, dose_no=1)
+        m.TdVaccination.objects.create(pregnancy=self.registration.pregnancy, dose_no=1)
         first = self.visit(self.registration, 60, weight_kg="60", bp_systolic=110, bp_diastolic=70, urine_protein="+")
         last = self.visit(self.registration, 30, ipt_sp_given=True, next_visit_date=self.today + timedelta(days=5))
         m.ProgressNote.objects.create(visit=first, health_worker=self.midwife, note="All well")
@@ -77,8 +77,8 @@ class MotherBookTest(ApiTestCase):
 
         data = self.read()
         self.assertEqual((data["full_name"], data["spouse"]["full_name"]), ("Ama", "Kofi"))
-        self.assertEqual(data["td_vaccinations"][0]["dose_no"], 1)
         [book] = data["books"]
+        self.assertEqual(book["td_vaccinations"][0]["dose_no"], 1)
         self.assertEqual((book["register_serial_no"], book["facility"]), ("705", "Kotoku Health Centre"))
         self.assertEqual(book["edd"], str(self.today + timedelta(days=160)))
         self.assertEqual(book["next_visit_date"], str(last.next_visit_date))
@@ -161,6 +161,7 @@ class MotherBookTest(ApiTestCase):
         pressure = found["Very high blood pressure"]
         self.assertEqual((pressure["level"], pressure["group"], pressure["value"]), ("danger", "now", "170/115"))
         self.assertEqual(pressure["date"], str(visit.visit_date))
+        self.assertEqual((pressure["section"], pressure["record"], pressure["field"]), ("visits", visit.pk, "bp_systolic"))
         self.assertIn("Your blood is very low (severe anaemia)", found)
         self.assertIn("Sickling: a result to talk about", found)
         self.assertNotRegex(json.dumps(dangers), r"refer|\bher\b|\bshe\b|guide")
@@ -169,6 +170,7 @@ class MotherBookTest(ApiTestCase):
         self.result("HIV", "279", details="On treatment")
         dangers = self.read()["dangers"]
         self.assertEqual([d["title"] for d in dangers], ["A lab result to talk about"])
+        self.assertEqual((dangers[0]["section"], dangers[0]["record"]), ("lab-results", None))  # does not point at it
         self.assertNotRegex(json.dumps(dangers), "HIV|279|treatment")
 
     def test_every_alert_has_words_for_her(self):
@@ -178,7 +180,7 @@ class MotherBookTest(ApiTestCase):
         titles |= set(re.findall(r'title = "([^"]+)"', source)) - {""}
         titles = {t for t in titles if "{" not in t} - {"Alcohol"}  # sentences with a value, and a checklist item
         self.assertGreater(len(titles), 25)
-        self.assertEqual({t for t in titles if t not in WORDS and t not in PRIVATE}, set())
+        self.assertEqual({t for t in titles if t not in WORDS and t not in PRIVATE | STAFF_ONLY}, set())
 
     def test_not_kept_by_the_browser(self):
         self.assertEqual(self.phone.get(BOOK)["Cache-Control"], "no-store")

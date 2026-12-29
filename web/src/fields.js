@@ -7,6 +7,7 @@ const facility = ["facilities", (r) => [r.name, r.district].filter(Boolean).join
 const worker = ["health-workers", (r) => `${r.full_name} (${r.cadre})`];
 const LINKS = {
   facility,
+  added_by_facility: facility,
   referred_to_facility: facility,
   health_worker: worker,
   primary_health_worker: worker,

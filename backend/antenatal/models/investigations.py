@@ -4,11 +4,11 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import F, Q
 
+from ..limits import UNCHANGING_TESTS
 from .base import BaseModel
 from .constraints import between, one_of
 from .dates import check_past
-from .people import Mother
-from .pregnancy import RegisteredRecord
+from .pregnancy import Pregnancy, RegisteredRecord
 from .visits import Presentation
 
 
@@ -89,6 +89,8 @@ class LabResult(RegisteredRecord):
         check_past(self, "sampled_on")
         if not self.test_id:
             return
+        if self.registration_id and self.test.code not in UNCHANGING_TESTS:
+            self.registration.check_day("sampled_on", self.sampled_on)
         if self.option_id and self.option.test_id != self.test_id:
             raise ValidationError({"option": f"This is not a result of {self.test}."})
         if self.numeric_value is not None and self.test.result_type != ResultType.NUMERIC:
@@ -147,25 +149,36 @@ class UltrasoundScan(RegisteredRecord):
 
 
 class TdVaccination(BaseModel):
-    """Doses carry over from one pregnancy to the next, so they belong to the mother."""
+    """The doses given in one pregnancy. Each pregnancy has its own, counted from 1."""
 
-    mother = models.ForeignKey(Mother, models.PROTECT, related_name="td_vaccinations")
+    pregnancy = models.ForeignKey(Pregnancy, models.PROTECT, related_name="td_vaccinations")
     dose_no = models.PositiveSmallIntegerField()
-    given_on = models.DateField(null=True, blank=True, help_text="Empty when the date of an earlier dose is unknown")
+    given_on = models.DateField(null=True, blank=True, help_text="Empty when the date is unknown")
     batch_no = models.CharField(max_length=50, null=True, blank=True)
 
     class Meta:
         db_table = "td_vaccination"
-        verbose_name = "Td vaccination"
-        ordering = ["mother", "dose_no"]
+        verbose_name = "tetanus-diphtheria vaccination"
+        ordering = ["pregnancy", "dose_no"]
         constraints = [
             between("td_vaccination", "dose_no", 1, 5),
-            models.UniqueConstraint(fields=["mother", "dose_no"], name="td_vaccination_dose_uq"),
+            models.UniqueConstraint(fields=["pregnancy", "dose_no"], name="td_vaccination_dose_uq"),
         ]
 
     def clean(self):
         super().clean()
         check_past(self, "given_on")
+        registration = getattr(self.pregnancy, "registration", None) if self.pregnancy_id else None
+        if registration:
+            registration.check_day("given_on", self.given_on)
+        if self.pregnancy_id and self.dose_no and self.given_on:
+            others = TdVaccination.objects.filter(pregnancy=self.pregnancy_id).exclude(pk=self.pk)
+            before = others.filter(dose_no__lt=self.dose_no, given_on__gt=self.given_on).first()
+            after = others.filter(dose_no__gt=self.dose_no, given_on__lt=self.given_on).first()
+            if before:
+                raise ValidationError({"given_on": f"Dose {before.dose_no} was given later, on {before.given_on}."})
+            if after:
+                raise ValidationError({"given_on": f"Dose {after.dose_no} was given earlier, on {after.given_on}."})
 
 
 class BmiCategory(BaseModel):

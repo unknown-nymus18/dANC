@@ -207,10 +207,38 @@ class RulesTest(ApiTestCase):
 
     def test_registration_cannot_move_to_another_pregnancy(self):
         mother, pregnancy = self.register()
-        other = self.post("pregnancies", {"mother": mother, "pregnancy_no": 4})["id"]
+        other = m.Pregnancy.objects.create(mother_id=mother, pregnancy_no=4).pk
         response = self.client.patch(f"/api/registrations/{pregnancy}/", {"pregnancy": other}, format="json")
         self.assertEqual(response.status_code, 400)
         self.assertEqual(m.AntenatalRegistration.objects.count(), 1)
+
+    def test_each_pregnancy_has_its_own_td_doses(self):
+        mother, pregnancy = self.register()
+        other = self.post("pregnancies", {"mother": mother, "pregnancy_no": 2})["id"]
+        self.post("td-vaccinations", {"pregnancy": pregnancy, "dose_no": 1, "given_on": "2016-05-17", "batch_no": "A1"})
+        self.post("td-vaccinations", {"pregnancy": pregnancy, "dose_no": 1}, 400)
+        self.post("td-vaccinations", {"pregnancy": other, "dose_no": 1})
+        self.post("td-vaccinations", {"pregnancy": other, "dose_no": 2})
+        self.assertEqual(self.get("td-vaccinations", pregnancy=pregnancy)["count"], 1)
+        self.assertEqual(self.get("td-vaccinations", pregnancy__mother=mother)["count"], 3)
+        self.assertEqual(self.get(f"registrations/{pregnancy}/summary")["coc_card"]["td_doses"], 1)
+
+    def test_malaria_prevention_and_deworming(self):
+        """Parts 8 and 9 of the follow-up pages, with the dates of the guide's example."""
+        _, pregnancy = self.register()
+        self.visit(pregnancy, "2016-05-17", llin_supplied=True)
+        for day in ("2016-07-26", "2016-08-23"):
+            self.visit(pregnancy, day, ipt_sp_given=True)
+        self.visit(pregnancy, "2016-10-04", ipt_sp_given=True, dewormer_given=True)
+        test = m.LabTest.objects.get(code="G6PD")
+        self.assertEqual({o.option_code for o in test.options.all()}, {"no_defect", "partial_defect", "full_defect"})
+        option = test.options.get(option_code="no_defect").pk
+        self.post("lab-results", {"registration": pregnancy, "test": test.pk, "sampled_on": "2016-05-17", "option": option})
+        visits = self.get("visits", registration=pregnancy)["results"]
+        ipt = {v["ipt_dose_no"]: (str(v["visit_date"]), v["gestation_weeks"]) for v in visits if v["ipt_sp_given"]}
+        self.assertEqual(ipt, {1: ("2016-07-26", 18), 2: ("2016-08-23", 22), 3: ("2016-10-04", 28)})
+        self.assertEqual([str(v["visit_date"]) for v in visits if v["llin_supplied"]], ["2016-05-17"])
+        self.assertEqual([str(v["visit_date"]) for v in visits if v["dewormer_given"]], ["2016-10-04"])
 
     def test_empty_text_is_stored_as_null(self):
         for name in ("Ama", "Esi"):  # two mothers without an NHIS number must not clash
@@ -225,10 +253,11 @@ class RulesTest(ApiTestCase):
 
     def test_database_refuses_bad_values_on_its_own(self):
         mother = m.Mother.objects.create(full_name="Ama")
+        pregnancy = m.Pregnancy.objects.create(mother=mother, pregnancy_no=1)
         for dose in (0, 6):
             with self.assertRaises(IntegrityError), transaction.atomic():
-                m.TdVaccination.objects.create(mother=mother, dose_no=dose)
-        delivery = m.Delivery.objects.create(pregnancy=m.Pregnancy.objects.create(mother=mother, pregnancy_no=1))
+                m.TdVaccination.objects.create(pregnancy=pregnancy, dose_no=dose)
+        delivery = m.Delivery.objects.create(pregnancy=pregnancy)
         with self.assertRaises(IntegrityError), transaction.atomic():
             m.Baby.objects.create(delivery=delivery, outcome="unknown")
         m.Spouse.objects.create(mother=mother, full_name="Kofi", is_current=False)

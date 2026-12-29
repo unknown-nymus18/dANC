@@ -47,6 +47,7 @@ WORDS = {
     "Many births": ("You have given birth many times", "Plan to give birth in a health facility."),
     "Repeated miscarriages": ("You have had more than one miscarriage", TELL),
 }  # fmt: skip
+STAFF_ONLY = {"Under 16"}  # never on her phone
 PRIVATE = {"HIV antibody abnormal", "HIV history"}
 
 
@@ -55,9 +56,13 @@ def dangers(mother):
     found = []
     for alert in mother_alerts(mother)["alerts"]:
         title, value, unit = alert["title"], alert["value"], alert["unit"]
+        if title in STAFF_ONLY:
+            continue
+        record, field = alert["record"], alert["field"]
         written = alert["detail"].replace(REFER, "").strip()
         if title in PRIVATE:
             title, text, value = "A lab result to talk about", "Ask your midwife about it when you are alone together.", ""
+            record = field = None  # opens the list, without pointing at the HIV result in it
         elif title in WORDS:
             title, text = WORDS[title]
             text = written if text is None else text
@@ -77,6 +82,10 @@ def dangers(mother):
                 "text": text,
                 "date": alert["date"],
                 "pregnancy_no": alert["pregnancy_no"],
+                "pregnancy": alert["pregnancy"],
+                "section": alert["section"],
+                "record": record,
+                "field": field,
             }
         )
     return found

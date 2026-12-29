@@ -1,3 +1,4 @@
+import { login } from "../api.js";
 import { Field } from "../components/Form.jsx";
 import { Heading, RecordTable } from "../components/records.jsx";
 import { useApp } from "../context.js";
@@ -21,8 +22,9 @@ export default function VisitsPage({ query }) {
         <button>Filter</button>
       </form>
       <RecordTable
-        title="All mothers" path="visits" params={params} add={null}
+        title={login?.seesEveryone ? "All visits" : login?.managesStaff ? `Mothers of ${login.facilityName}` : "Your own visits"} path="visits" params={params} add={null}
         columns={["visit_date", "facility", "health_worker", "gestation_weeks", "next_visit_date"]} open={(r) => `#/visits/${r.id}`}
+        empty={login?.managesStaff ? "No visits found." : "No visits of yours found. You can see visits by others on the page of the pregnancy."}
       />
     </>
   );

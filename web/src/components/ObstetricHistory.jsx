@@ -33,7 +33,7 @@ export default function ObstetricHistory({ pregnancy }) {
     </div>
   );
   return (
-    <Card title="Obstetric history" buttons={buttons}>
+    <Card id="history" title="Obstetric history" buttons={buttons}>
       <p className="soft">{`What came before pregnancy ${pregnancy.pregnancy_no}.`}</p>
       <p>{`Pregnancies, with this one: ${totals.pregnancies}. Births: ${totals.births}. Abortions: ${totals.spontaneous_abortions} spontaneous, ${totals.induced_abortions} induced.`}</p>
       {over.length > 0 && <p className="error">{`The pregnancies below include ${over.join(" and ")}, more than the totals say. Correct the totals.`}</p>}

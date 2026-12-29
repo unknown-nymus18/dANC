@@ -19,6 +19,7 @@ class DeletePregnancyTest(ApiTestCase):
         self.post("scans", {"registration": self.current, "scanned_on": "2016-06-28"})
         self.post("lab-results", {"registration": self.current, "test": m.LabTest.objects.first().pk, "sampled_on": "2016-05-17"})
         self.post("checklist-answers", {"registration": self.current, "item": m.ChecklistItem.objects.first().pk, "is_flagged": False})
+        self.post("td-vaccinations", {"pregnancy": self.current, "dose_no": 1})
         babies = [{"outcome": "live_birth"}, {"outcome": "live_birth"}]
         history = self.post(f"pregnancies/{self.current}/history", {"pregnancy_no": 1, "babies": babies})
         self.first = history["previous_pregnancies"][0]["id"]
@@ -43,7 +44,7 @@ class DeletePregnancyTest(ApiTestCase):
     def test_registered_with_everything(self):
         self.client.force_authenticate(self.admin)
         total = self.delete(self.current).data["total"]
-        self.assertEqual(total, 8)
+        self.assertEqual(total, 9)
         self.assertEqual(self.delete(self.current, total).status_code, 204)
         self.assertEqual(m.AntenatalRegistration.objects.count(), 0)
         self.assertEqual(list(m.Pregnancy.objects.values_list("pk", flat=True)), [self.first])
@@ -51,7 +52,7 @@ class DeletePregnancyTest(ApiTestCase):
 
     def test_empty_one_goes_at_once(self):
         self.client.force_authenticate(self.admin)
-        empty = self.post("pregnancies", {"mother": self.mother, "pregnancy_no": 4})["id"]
+        empty = m.Pregnancy.objects.create(mother_id=self.mother, pregnancy_no=4).pk
         self.assertEqual(self.delete(empty).status_code, 204)
 
     def test_health_worker_may_not(self):

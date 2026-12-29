@@ -1,6 +1,7 @@
 import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { api, login as currentLogin, setLogin } from "./api.js";
 import { AppContext, useApp, VisitContext } from "./context.js";
+import { Arrive } from "./place.jsx";
 import ApiLog from "./components/ApiLog.jsx";
 import BookPage from "./pages/BookPage.jsx";
 import ListPage from "./pages/ListPage.jsx";
@@ -8,7 +9,9 @@ import LoginPage from "./pages/LoginPage.jsx";
 import MotherLoginPage from "./pages/MotherLoginPage.jsx";
 import MotherPage from "./pages/MotherPage.jsx";
 import MothersPage from "./pages/MothersPage.jsx";
+import NewPasswordPage from "./pages/NewPasswordPage.jsx";
 import PregnancyPage from "./pages/PregnancyPage.jsx";
+import StaffPage from "./pages/StaffPage.jsx";
 import VisitPage from "./pages/VisitPage.jsx";
 import VisitsPage from "./pages/VisitsPage.jsx";
 
@@ -19,6 +22,7 @@ const ROUTES = [
   [/^\/pregnancies\/(\d+)$/, PregnancyPage],
   [/^\/visits$/, VisitsPage],
   [/^\/visits\/(\d+)$/, VisitPage],
+  [/^\/staff$/, StaffPage],
   [/^\/lists\/([a-z-]+)$/, ListPage],
 ];
 
@@ -30,6 +34,7 @@ export default function App() {
   const [loading, startLoading] = useTransition(); // keeps the page on screen until the next one has loaded
   const [dialog, setDialog] = useState(null);
   const [message, setMessage] = useState(null);
+  const lastAddress = useRef(null);
 
   const app = useMemo(() => {
     const notify = (text, bad = false) => setMessage({ text, bad });
@@ -71,11 +76,6 @@ export default function App() {
     };
   }, [app]);
 
-  const address = visit.address;
-  useLayoutEffect(() => {
-    scrollTo(0, 0);
-  }, [address]);
-
   return (
     <AppContext value={app}>
       <header>
@@ -88,6 +88,7 @@ export default function App() {
             <PageErrors>
               <Page visit={visit} />
             </PageErrors>
+            <Arrive address={visit.address} last={lastAddress} />
           </VisitContext>
         </Suspense>
       </main>
@@ -100,7 +101,7 @@ export default function App() {
 
 function Page({ visit: { address, login } }) {
   const [path, query] = (address.slice(1) || "/").split("?");
-  if (!login) return path === "/mother-login" ? <MotherLoginPage /> : <LoginPage />;
+  if (!login) return path === "/mother-login" ? <MotherLoginPage /> : path === "/new-password" ? <NewPasswordPage /> : <LoginPage />;
   if (login.kind === "mother") return <BookPage login={login} id={path.match(/^\/me\/(\d+)$/)?.[1]} />;
   const [pattern, Found] = ROUTES.find(([p]) => p.test(path)) || [/^/, MothersPage];
   return <Found id={path.match(pattern)[1]} query={new URLSearchParams(query)} />;
@@ -154,9 +155,10 @@ function Nav() {
           <a href="#/mothers">Mothers</a>
           <a href="#/visits">Visits</a>
           <a href="#/lists/facilities">Lists</a>
+          {login.managesStaff && <a href="#/staff">Staff</a>}
         </>
       )}
-      <span className="who">{login.name}</span>
+      <span className="who">{[login.name, login.facilityName].filter(Boolean).join(", ")}</span>
       <button type="button" className="plain" onClick={logout}>Log out</button>
     </nav>
   );

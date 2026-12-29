@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Count, F, OuterRef, Q, Subquery
 
@@ -119,6 +120,9 @@ class AncVisit(BaseModel):
         check_past(self, "visit_date")
         if self.registration_id:
             self.registration.check_day("visit_date", self.visit_date)
+            ended = self.registration.pregnancy.ended_on
+            if ended and self.visit_date and self.visit_date > ended:
+                raise ValidationError({"visit_date": f"This is after the birth, on {ended}."})
 
     @property
     def gestation_weeks(self) -> int | None:

@@ -64,7 +64,7 @@ class PreviousPregnancyTest(ApiTestCase):
     def test_unfinished_entry_is_not_moved(self):
         first = self.pregnancy(1)
         mother = self.get(f"pregnancies/{first}")["mother"]
-        current = self.post("pregnancies", {"mother": mother, "pregnancy_no": 2})["id"]
+        current = m.Pregnancy.objects.create(mother_id=mother, pregnancy_no=2).pk
         self.assertIn("pregnancy_no", self.previous(current, 1, [{"outcome": "live_birth"}], expect=400))
         self.assertEqual(self.get(f"pregnancies/{current}/history")["not_recorded"], [1])
 
@@ -93,7 +93,7 @@ class PreviousPregnancyTest(ApiTestCase):
 
     def test_completing_one_that_was_cared_for_here(self):
         mother, third = self.register()  # its birth was never recorded
-        fourth = self.post("pregnancies", {"mother": mother, "pregnancy_no": 4})["id"]
+        fourth = m.Pregnancy.objects.create(mother_id=mother, pregnancy_no=4).pk  # from before this was refused
         self.assertEqual(self.get(f"pregnancies/{fourth}/history")["not_recorded"], [1, 2, 3])
         birth = {"outcome": "live_birth", "outcome_date": "2016-12-13", "birth_weight_kg": "3.1"}
         history = self.complete(
@@ -114,7 +114,7 @@ class PreviousPregnancyTest(ApiTestCase):
 
     def test_completing_refuses_what_is_wrong(self):
         mother, third = self.register()
-        fourth = self.post("pregnancies", {"mother": mother, "pregnancy_no": 4})["id"]
+        fourth = m.Pregnancy.objects.create(mother_id=mother, pregnancy_no=4).pk
         stranger = self.pregnancy(1)
         birth = {"outcome": "live_birth"}
         for current, past in [(fourth, stranger), (third, fourth), (third, third)]:

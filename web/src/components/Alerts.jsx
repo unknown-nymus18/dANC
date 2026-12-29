@@ -4,6 +4,8 @@
 import { api } from "../api.js";
 import { useLoad } from "../context.js";
 import { day } from "../fields.js";
+import { placeAddress, PlaceLink } from "../place.jsx";
+import Private, { isPrivate } from "./Private.jsx";
 
 // Three hand-drawn rings, so that a column of them does not look stamped
 const RINGS = [
@@ -15,14 +17,27 @@ const Ring = ({ index }) => (
   <svg viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true"><path d={RINGS[index % RINGS.length]} /></svg>
 );
 
-function Title({ alert }) {
-  const address = alert.visit ? `#/visits/${alert.visit}` : alert.pregnancy ? `#/pregnancies/${alert.pregnancy}` : null;
-  return address ? <a href={address}>{alert.title}</a> : <strong>{alert.title}</strong>;
+/** Opens the record that the alert comes from. */
+function Title({ alert, mother, current }) {
+  const pregnancy = alert.pregnancy ?? current;
+  let address;
+  if (alert.section === "visits") address = placeAddress(`#/visits/${alert.record}`, alert);
+  else if (["mothers", "pregnancies"].includes(alert.section)) address = placeAddress(`#/mothers/${mother.id}`, alert);
+  else if (pregnancy) address = placeAddress(`#/pregnancies/${pregnancy}`, alert);
+  else address = placeAddress(`#/mothers/${mother.id}`, { section: "pregnancies" }); // totals, without a current pregnancy
+  return <PlaceLink address={address}>{alert.title}</PlaceLink>;
 }
 const Level = ({ alert }) => <span className="level">{alert.level === "high" ? "Danger" : "Watch"}</span>;
 
+/** One alert as a line of a list. HIV is not named until someone asks. */
+function Line({ as: Shown, alert, ...props }) {
+  const line = <Shown alert={alert} {...props} />;
+  if (!isPrivate(alert.title)) return line;
+  return <Private wrap={(button) => <li className={alert.level}><div /><div className="meaning">A private result {button}</div><div className="when"><Level alert={alert} /></div></li>}>{line}</Private>;
+}
+
 /** The reading comes first, in a red ring when it is a danger. */
-function Finding({ alert, index }) {
+function Finding({ alert, index, ...where }) {
   const high = alert.level === "high";
   return (
     <li className={alert.level}>
@@ -30,20 +45,20 @@ function Finding({ alert, index }) {
         {(alert.value || high) && <span className="mark"><b>{alert.value || "!"}</b>{high && <Ring index={index} />}</span>}
         {alert.unit && <span className="unit">{alert.unit}</span>}
       </div>
-      <div className="meaning"><Title alert={alert} />{alert.detail && <p>{alert.detail}</p>}</div>
+      <div className="meaning"><Title alert={alert} {...where} />{alert.detail && <p>{alert.detail}</p>}</div>
       <div className="when"><Level alert={alert} />{alert.date && <time dateTime={alert.date}>{day(alert.date)}</time>}</div>
     </li>
   );
 }
 
 /** Her history is quieter: where it comes from, then what it was. */
-function Past({ alert, current }) {
+function Past({ alert, mother, current }) {
   const reading = [alert.value, alert.unit].filter(Boolean).join(" ");
   const source = !alert.pregnancy ? "Mother" : alert.pregnancy === current ? "First visit" : `Pregnancy ${alert.pregnancy_no}`;
   return (
     <li className={alert.level}>
       <div className="source">{source}</div>
-      <div className="meaning"><Title alert={alert} /> {reading && <span className="figure">{reading}</span>}{alert.detail && <p>{alert.detail}</p>}</div>
+      <div className="meaning"><Title alert={alert} mother={mother} current={current} /> {reading && <span className="figure">{reading}</span>}{alert.detail && <p>{alert.detail}</p>}</div>
       <div className="when"><Level alert={alert} /></div>
     </li>
   );
@@ -70,8 +85,8 @@ export default function Alerts({ mother }) {
   return (
     <section className={`alerts ${serious ? "high" : alerts.length ? "watch" : "calm"}`} aria-label="Alerts">
       <h2>{heading}</h2>
-      {now.length > 0 && <><h3>This pregnancy</h3><ul className="findings">{now.map((a, i) => <Finding key={i} alert={a} index={i} />)}</ul></>}
-      {history.length > 0 && <><h3>Her history</h3><ul className="history">{history.map((a, i) => <Past key={i} alert={a} current={current} />)}</ul></>}
+      {now.length > 0 && <><h3>This pregnancy</h3><ul className="findings">{now.map((a, i) => <Line key={i} as={Finding} alert={a} index={i} mother={mother} current={current} />)}</ul></>}
+      {history.length > 0 && <><h3>Her history</h3><ul className="history">{history.map((a, i) => <Line key={i} as={Past} alert={a} mother={mother} current={current} />)}</ul></>}
       {gaps.length > 0 && (
         <div className="gaps">
           <h3>Not recorded yet</h3>

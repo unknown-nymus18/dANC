@@ -18,18 +18,22 @@ A basic website for trying out the backend, made with [React](https://react.dev)
 
    Outside Windows, leave out `.cmd`. On Windows, plain `npm` fails in a PowerShell that does not allow scripts.
 
-3. Open http://127.0.0.1:5600/ and log in with a staff username and password.
-   `venv\Scripts\python.exe manage.py createsuperuser`, from `backend/`, makes one. Add a facility and a health worker
-   under **Lists** first.
+3. Open http://127.0.0.1:5600/ and log in with your administrator username and password.
+   `venv\Scripts\python.exe manage.py createsuperuser`, from `backend/`, makes one. Add a facility under **Lists**, and
+   then the health workers under **Staff**. They choose a password on the login page and log in with their phone number.
 
 A change in `src/` shows in the browser as soon as the file is saved.
 
-To sign visits, notes and nutrition counselling, link the login to a health worker in the
-[admin site](http://127.0.0.1:8000/admin/), or choose the health worker in the form as an administrator.
+Health workers sign visits, notes and nutrition counselling as themselves. An administrator chooses the health worker in
+the form.
+
+Staff see the mothers of their own facility. **Mother from another facility**, on the page Mothers, opens one with her exact
+number and a reason. HIV results are covered until someone presses **Show**.
 
 The bar at the bottom lists every API call with what was sent and answered. Passwords, tokens and codes are hidden there.
+It shows patient data, also HIV results, and is emptied at logout. Take it out of `App.jsx` before real use.
 
-**Login for mothers:** when `MNOTIFY_API_KEY` is set in `backend/.env`, asking for a code sends a real, paid text.
+**Codes by text message**, for mothers and for staff who choose a password: when `MNOTIFY_API_KEY` is set in `backend/.env`, asking for a code sends a real, paid text.
 Leave it empty while testing, and the code is printed in the backend's terminal.
 
 The website passes `/api/` on to the backend, so `DJANGO_CORS_ORIGINS` can stay empty. For a backend at another address,
@@ -52,4 +56,5 @@ in `dist/`, and the server must pass `/api/` on to the backend itself.
 | `components/Alerts.jsx` | The danger alerts on a mother's page |
 | `components/ObstetricHistory.jsx`, `PreviousPregnancyForm.jsx` | The obstetric history of one pregnancy and its forms |
 | `components/ImportCare.jsx`, `Checklist.jsx`, `Counselling.jsx` | Importing earlier answers, the first-visit checklist and the counselling topics |
+| `components/OpenElsewhere.jsx`, `Private.jsx` | Opening a mother from another facility, and the cover on HIV results |
 | `components/ApiLog.jsx` | The list of API calls at the bottom |

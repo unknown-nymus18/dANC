@@ -12,6 +12,7 @@ import re
 from django.utils import timezone
 
 from . import services
+from .limits import PROTECT_UNDER
 from .models import ChecklistAnswer, LabResult
 from .models.birth import BIRTH_OUTCOMES, DeliveryMode, Outcome, PresentHealth
 
@@ -84,8 +85,13 @@ class Findings:
         self.alerts = []
         self.not_checked = []
 
-    def add(self, level, group, title, detail="", pregnancy=None, visit=None, day=None, value="", unit=""):
-        """`value` is the reading itself, so that it can stand out. `detail` does not repeat it."""
+    def add(self, level, group, title, detail="", pregnancy=None, visit=None, day=None, value="", unit="", *, at):
+        """`value` is the reading itself, so that it can stand out. `detail` does not repeat it.
+
+        `at` is where it is written, so that a click can open it: (section, record, field). The section is the API path of
+        the record, or "summary" or "history" for what is worked out. Record and field are None when there is not one.
+        """
+        section, record, field = at
         self.alerts.append(
             {
                 "level": level,
@@ -98,13 +104,17 @@ class Findings:
                 "pregnancy": pregnancy and pregnancy.pk,
                 "pregnancy_no": pregnancy and pregnancy.pregnancy_no,
                 "visit": visit and visit.pk,
+                "section": section,
+                "record": record,
+                "field": field,
             }
         )
 
 
 def from_visits(found, pregnancy, visits):
-    def add(level, title, detail, visit, value="", unit=""):
-        found.add(level, "now", title, detail, pregnancy, visit, value=value, unit=unit)
+    def add(level, title, detail, visit, field, value="", unit=""):
+        at = ("visits", visit.pk, field)
+        found.add(level, "now", title, detail, pregnancy, visit, value=value, unit=unit, at=at)
 
     def pressure(visit):
         return f"{visit.bp_systolic}/{visit.bp_diastolic}"
@@ -117,44 +127,47 @@ def from_visits(found, pregnancy, visits):
     both = next((v for v in pressures if reaches(v, HIGH_BP) and v.urine_protein in POSITIVE), None)
     if both:
         detail = f"{pressure(both)} mmHg and protein {both.urine_protein} at the same visit."
-        add(HIGH, "Possible pre-eclampsia", detail, both)
+        add(HIGH, "Possible pre-eclampsia", detail, both, "bp_systolic")
     if not pressures:
         found.not_checked.append("blood pressure")
     else:
         latest = pressures[0]
         if reaches(latest, SEVERE_BP):
-            add(HIGH, "Severe high blood pressure", "", latest, pressure(latest), "mmHg")
+            add(HIGH, "Severe high blood pressure", "", latest, "bp_systolic", pressure(latest), "mmHg")
         elif reaches(latest, HIGH_BP):
-            add(HIGH, "High blood pressure", "", latest, pressure(latest), "mmHg")
+            add(HIGH, "High blood pressure", "", latest, "bp_systolic", pressure(latest), "mmHg")
         else:
             before = next((v for v in pressures if reaches(v, HIGH_BP)), None)
             if before:
                 detail = f"{pressure(latest)} at the last reading."
-                add(WATCH, "High blood pressure earlier in this pregnancy", detail, before, pressure(before), "mmHg")
+                title = "High blood pressure earlier in this pregnancy"
+                add(WATCH, title, detail, before, "bp_systolic", pressure(before), "mmHg")
     proteins = [v for v in visits if v.urine_protein]
     if not proteins:
         found.not_checked.append("urine protein")
     else:
         latest = proteins[0]
         if latest.urine_protein in POSITIVE:
-            add(HIGH, "Protein in the urine", "", latest, latest.urine_protein, "protein")
+            add(HIGH, "Protein in the urine", "", latest, "urine_protein", latest.urine_protein, "protein")
         else:
             before = next((v for v in proteins if v.urine_protein in POSITIVE), None)
             if before:
                 detail = f"{latest.urine_protein.capitalize()} at the last test."
                 title = "Protein in the urine earlier in this pregnancy"
-                add(WATCH, title, detail, before, before.urine_protein, "protein")
+                add(WATCH, title, detail, before, "urine_protein", before.urine_protein, "protein")
 
     sugar = next((v for v in visits if v.urine_sugar), None)
     if sugar and sugar.urine_sugar in POSITIVE:
-        add(WATCH, "Sugar in the urine", "", sugar, sugar.urine_sugar, "sugar")
+        add(WATCH, "Sugar in the urine", "", sugar, "urine_sugar", sugar.urine_sugar, "sugar")
     heart = next((v for v in visits if v.fetal_heart_rate is not None), None)
     low, high = FETAL_HEART_RATE
     if heart and not low <= heart.fetal_heart_rate <= high:
         title = "No fetal heartbeat recorded" if heart.fetal_heart_rate == 0 else "Abnormal fetal heart rate"
-        add(HIGH, title, f"Normal is {low} to {high}.", heart, heart.fetal_heart_rate, "beats/min")
+        detail = f"Normal is {low} to {high}."
+        add(HIGH, title, detail, heart, "fetal_heart_rate", heart.fetal_heart_rate, "beats/min")
     if visits and visits[0].complaints_remarks and DANGER_SIGNS.search(visits[0].complaints_remarks):
-        add(HIGH, "Possible danger sign at the last visit", visits[0].complaints_remarks, visits[0])
+        remarks = visits[0].complaints_remarks
+        add(HIGH, "Possible danger sign at the last visit", remarks, visits[0], "complaints_remarks")
 
 
 def from_pregnancy(found, pregnancy):
@@ -166,11 +179,13 @@ def from_pregnancy(found, pregnancy):
     elif days >= OVERDUE_DAYS:
         detail = "She was due on this date and no birth is recorded."
         day, weeks = registration.edd, days // 7
-        found.add(HIGH, "now", "Past 41 weeks", detail, pregnancy, day=day, value=weeks, unit="weeks")
+        at = ("summary", None, "edd")
+        found.add(HIGH, "now", "Past 41 weeks", detail, pregnancy, day=day, value=weeks, unit="weeks", at=at)
     bmi = services.booking_bmi(registration)
     if bmi and bmi["category"] in ("obese", "underweight"):
         detail = "At the first visit." + (f" {REFER}" if bmi["category"] == "obese" else "")
-        found.add(WATCH, "now", bmi["category"].capitalize(), detail, pregnancy, value=bmi["bmi"], unit="BMI")
+        at = ("summary", None, "booking_bmi")
+        found.add(WATCH, "now", bmi["category"].capitalize(), detail, pregnancy, value=bmi["bmi"], unit="BMI", at=at)
 
 
 def from_scans(found, pregnancy):
@@ -178,7 +193,7 @@ def from_scans(found, pregnancy):
     scans = list(registration.ultrasoundscans.order_by("-scanned_on"))
 
     def add(level, title, detail, scan):
-        found.add(level, "now", title, detail, pregnancy, day=scan.scanned_on)
+        found.add(level, "now", title, detail, pregnancy, day=scan.scanned_on, at=("scans", scan.pk, None))
 
     placenta = next((s for s in scans if s.placenta_location), None)
     if placenta and placenta.placenta_location == "low":
@@ -191,15 +206,15 @@ def from_scans(found, pregnancy):
             add(HIGH, "Abnormality on a scan", scan.abnormality, scan)
 
     # The baby still turns before 36 weeks
-    seen = [(s.scanned_on, s.presentation, None) for s in scans if s.presentation]
-    seen += [(v.visit_date, v.presentation, v) for v in registration.visits.exclude(presentation=None)]
+    seen = [(s.scanned_on, s.presentation, None, ("scans", s.pk, None)) for s in scans if s.presentation]
+    visits = registration.visits.exclude(presentation=None)
+    seen += [(v.visit_date, v.presentation, v, ("visits", v.pk, "presentation")) for v in visits]
     if seen:
-        day, presentation, visit = max(seen, key=lambda entry: entry[0])
+        day, presentation, visit, at = max(seen, key=lambda entry: entry[0])
         days = registration.gestation_days_on(day)
         if presentation != "cephalic" and days is not None and days >= PRESENTATION_FROM_DAYS:
-            found.add(
-                HIGH, "now", f"Baby lies {presentation}", "", pregnancy, visit, day, value=days // 7, unit="weeks"
-            )
+            title, weeks = f"Baby lies {presentation}", days // 7
+            found.add(HIGH, "now", title, "", pregnancy, visit, day, value=weeks, unit="weeks", at=at)
 
 
 def from_labs(found, pregnancies, current):
@@ -219,8 +234,9 @@ def from_labs(found, pregnancies, current):
     for code, result in latest.items():
         pregnancy = numbers[result.registration_id]
         group = "now" if pregnancy is current else "history"
+        at = ("lab-results", result.pk, None)
         if code == "HB":
-            hb = {"day": result.sampled_on, "value": f"{result.numeric_value.normalize():f}", "unit": "g/dl"}
+            hb = {"day": result.sampled_on, "value": f"{result.numeric_value.normalize():f}", "unit": "g/dl", "at": at}
             if result.numeric_value < SEVERE_ANAEMIA:
                 found.add(HIGH, group, "Severe anaemia", REFER, pregnancy, **hb)
             elif result.numeric_value < ANAEMIA:
@@ -234,7 +250,7 @@ def from_labs(found, pregnancies, current):
             detail = " ".join(part for part in parts if part)
             shown = outcome.replace("_", " ").strip()
             title = f"{result.test.name} abnormal"
-            found.add(level, group, title, detail, pregnancy, day=result.sampled_on, value=shown)
+            found.add(level, group, title, detail, pregnancy, day=result.sampled_on, value=shown, at=at)
 
 
 def from_checklist(found, pregnancies, current):
@@ -256,20 +272,21 @@ def from_checklist(found, pregnancies, current):
         if not answer.is_flagged:
             continue
         detail = " ".join(part for part in [answer.details, where] if part)
+        at = ("checklist-answers", answer.pk, None)
         if category == "family_history":
-            family.append(f"{name} ({answer.details})" if answer.details else name)
+            family.append((f"{name} ({answer.details})" if answer.details else name, at))
         elif category == "physical_exam":
             if source is current:  # an old examination says nothing about today
-                found.add(WATCH, "now", f"Examination, abnormal: {name}", detail, source)
+                found.add(WATCH, "now", f"Examination, abnormal: {name}", detail, source, at=at)
         elif name == "HIV infection":
             if "HIV antibody abnormal" not in known:
-                found.add(HIGH, "history", "HIV history", where, source, value="279")
+                found.add(HIGH, "history", "HIV history", where, source, value="279", at=at)
         else:
             title = {"Alcohol": "Drinks alcohol", "Smoking": "Smokes"}.get(name, name)
-            found.add(HIGH if name in SERIOUS_ILLNESS else WATCH, "history", title, detail, source)
+            found.add(HIGH if name in SERIOUS_ILLNESS else WATCH, "history", title, detail, source, at=at)
     if family:
-        detail = " ".join(part for part in [", ".join(family) + ".", where] if part)
-        found.add(WATCH, "history", "Illness in the family", detail, source)
+        detail = " ".join(part for part in [", ".join(name for name, _ in family) + ".", where] if part)
+        found.add(WATCH, "history", "Illness in the family", detail, source, at=family[0][1])  # opens at the first one
 
 
 def from_mother(found, mother, current):
@@ -277,53 +294,71 @@ def from_mother(found, mother, current):
         return
     if mother.age is None:
         found.not_checked.append("age")
-    elif mother.age < YOUNG or mother.age >= OLDER:
+    elif mother.age < PROTECT_UNDER:
+        detail = "Follow the child protection procedure of your facility. She does not see this reminder."
+        at = ("mothers", None, "age")
+        found.add(WATCH, "now", "Under 16", detail, current, value=mother.age, unit="years old", at=at)
+    if mother.age is not None and (mother.age < YOUNG or mother.age >= OLDER):
         title = "Young mother" if mother.age < YOUNG else "Older mother"
-        found.add(WATCH, "history", title, value=mother.age, unit="years old")
+        found.add(WATCH, "history", title, value=mother.age, unit="years old", at=("mothers", None, "age"))
 
 
 def from_earlier(found, earlier, current):
     for past in earlier:
-        def add(level, title, detail="", past=past, value="", unit=""):
-            found.add(level, "history", title, detail, past, value=value, unit=unit)
+        def add(level, title, detail="", past=past, value="", unit="", *, at):
+            found.add(level, "history", title, detail, past, value=value, unit=unit, at=at)
+
+        def in_delivery(field, past=past):
+            return ("deliveries", past.pk, field)
+
+        def in_baby(baby):
+            return ("babies", baby.pk, None)
 
         if says_something(past.pregnancy_problems):
             level = HIGH if SERIOUS_HISTORY.search(past.pregnancy_problems) else WATCH
-            add(level, "Problems in an earlier pregnancy", past.pregnancy_problems)
+            at = ("pregnancies", past.pk, None)
+            add(level, "Problems in an earlier pregnancy", past.pregnancy_problems, at=at)
         delivery = getattr(past, "delivery", None)
         if delivery is None:
             continue
         if says_something(delivery.complications):
             level = HIGH if SERIOUS_HISTORY.search(delivery.complications) else WATCH
-            add(level, "Complications at an earlier delivery", delivery.complications)
+            at = in_delivery("complications")
+            add(level, "Complications at an earlier delivery", delivery.complications, at=at)
         if delivery.blood_loss_ml and delivery.blood_loss_ml >= HEAVY_BLOOD_LOSS_ML:
-            add(HIGH, "Heavy blood loss at an earlier delivery", value=delivery.blood_loss_ml, unit="ml")
+            lost, at = delivery.blood_loss_ml, in_delivery("blood_loss_ml")
+            add(HIGH, "Heavy blood loss at an earlier delivery", value=lost, unit="ml", at=at)
         babies = list(delivery.babies.all())
-        outcomes = {baby.outcome for baby in babies}
+        outcomes = {baby.outcome: baby for baby in reversed(babies)}  # the first baby with each outcome
         born = [baby for baby in babies if baby.outcome in BIRTH_OUTCOMES]
-        if any(baby.delivery_mode == DeliveryMode.CAESAREAN for baby in babies):
-            add(HIGH, "Earlier caesarean section")
+        caesarean = next((baby for baby in babies if baby.delivery_mode == DeliveryMode.CAESAREAN), None)
+        if caesarean:
+            add(HIGH, "Earlier caesarean section", at=in_baby(caesarean))
         if Outcome.STILLBIRTH in outcomes:
-            add(HIGH, "Earlier stillbirth")
+            add(HIGH, "Earlier stillbirth", at=in_baby(outcomes[Outcome.STILLBIRTH]))
         if Outcome.EARLY_NEONATAL_DEATH in outcomes:
-            add(HIGH, "Earlier baby died soon after birth")
-        elif any(baby.present_health == PresentHealth.DIED for baby in born if baby.outcome == Outcome.LIVE_BIRTH):
-            add(WATCH, "Earlier child has died")
+            add(HIGH, "Earlier baby died soon after birth", at=in_baby(outcomes[Outcome.EARLY_NEONATAL_DEATH]))
+        else:
+            alive_at_birth = [baby for baby in born if baby.outcome == Outcome.LIVE_BIRTH]
+            died = next((baby for baby in alive_at_birth if baby.present_health == PresentHealth.DIED), None)
+            if died:
+                add(WATCH, "Earlier child has died", at=in_baby(died))
         weeks = delivery.gestation_weeks
         if born and weeks is not None and weeks < PRETERM_WEEKS:
-            add(WATCH, "Earlier preterm birth", value=weeks, unit="weeks")
+            add(WATCH, "Earlier preterm birth", value=weeks, unit="weeks", at=in_delivery("gestation_weeks"))
         for baby in born:
             weight = baby.birth_weight_kg
             if weight is not None and (weight < SMALL_BABY_KG or weight >= LARGE_BABY_KG):
                 title = "Earlier small baby" if weight < SMALL_BABY_KG else "Earlier large baby"
-                add(WATCH, title, value=f"{weight.normalize():f}", unit="kg")
+                add(WATCH, title, value=f"{weight.normalize():f}", unit="kg", at=in_baby(baby))
     # The higher one, in case a stored total was not updated
     totals, recorded = services.obstetric_totals(earlier, current), services.recorded_totals(earlier)
     births, miscarriages = (max(totals[name], recorded[name]) for name in ("births", "spontaneous_abortions"))
     if births >= MANY_BIRTHS:
-        found.add(HIGH, "history", "Many births", value=births, unit="births")
+        found.add(HIGH, "history", "Many births", value=births, unit="births", at=("history", None, None))
     if miscarriages >= MISCARRIAGES:
-        found.add(HIGH, "history", "Repeated miscarriages", value=miscarriages, unit="miscarriages")
+        at = ("history", None, None)
+        found.add(HIGH, "history", "Repeated miscarriages", value=miscarriages, unit="miscarriages", at=at)
     if current:
         known = {p.pregnancy_no for p in earlier if hasattr(p, "delivery") and p.delivery.babies.all()}
         gaps = [str(no) for no in range(1, current.pregnancy_no) if no not in known]

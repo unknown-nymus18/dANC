@@ -39,6 +39,7 @@ SMS_BACKEND = env("SMS_BACKEND", "") or (
     "accounts.sms.mnotify" if MNOTIFY_API_KEY else "accounts.sms.console" if DEBUG else ""
 )
 CODE_SECONDS = 120
+STAFF_CODE_SECONDS = 600  # longer, because they also think of a password
 MOTHER_TOKEN_DAYS = int(env("DJANGO_MOTHER_TOKEN_DAYS", "7"))
 
 INSTALLED_APPS = [
@@ -161,6 +162,8 @@ REST_FRAMEWORK = {
         "rest_framework.authentication.SessionAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": ["antenatal.api.permissions.ModelPermissions"],
+    # No browsable pages: their filters list the names of all mothers
+    "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_FILTER_BACKENDS": [
         "django_filters.rest_framework.DjangoFilterBackend",
         "rest_framework.filters.SearchFilter",
@@ -174,6 +177,7 @@ REST_FRAMEWORK = {
         "code_request": "30/min",
         "code_login": "30/min",
         "code_per_number": "5/hour",
+        "open_record": "20/hour",  # for each person, so that nobody can try numbers to see who is pregnant
     },
     # Proxies in front of Django. With 0, X-Forwarded-For is ignored, since anyone can fake it to dodge the limit.
     "NUM_PROXIES": int(env("DJANGO_PROXY_COUNT", "1")) if BEHIND_PROXY else 0,

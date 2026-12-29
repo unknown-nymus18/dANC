@@ -107,6 +107,12 @@ class ScanSerializer(ReadableSerializer):
         ]  # fmt: skip
 
 
+class DoseSerializer(ReadableSerializer):
+    class Meta:
+        model = models.TdVaccination
+        fields = ["dose_no", "given_on", "batch_no"]
+
+
 class AnswerSerializer(ReadableSerializer):
     category = serializers.CharField(source="item.get_category_display")
     name = serializers.CharField(source="item.name")
@@ -196,6 +202,7 @@ class BookSerializer(ReadableSerializer):
     visits = VisitSerializer(many=True)
     lab_results = ResultSerializer(source="labresults", many=True)
     scans = ScanSerializer(source="ultrasoundscans", many=True)
+    td_vaccinations = DoseSerializer(source="pregnancy.td_vaccinations", many=True)
     checklist = AnswerSerializer(source="checklistanswers", many=True)
     delivery = BookDeliverySerializer(source="pregnancy.delivery", default=None)
 
@@ -206,7 +213,7 @@ class BookSerializer(ReadableSerializer):
             "book_issued_on", "primary_health_worker", "lmp_date", "edd", "height_cm", "prior_contraception",
             "last_child_breastfed", "last_child_exclusive_bf", "exclusive_bf_months", "exclusive_bf_short_reason",
             "total_bf_months", "next_visit_date", "booking_bmi", "coc_card", "history", "visits", "lab_results", "scans",
-            "checklist", "delivery",
+            "td_vaccinations", "checklist", "delivery",
         ]  # fmt: skip
 
     @extend_schema(responses=serializers.DateField(allow_null=True))
@@ -238,6 +245,10 @@ class DangerSerializer(serializers.Serializer):
     text = serializers.CharField(allow_blank=True)
     date = serializers.DateField(allow_null=True)
     pregnancy_no = serializers.IntegerField(allow_null=True)
+    pregnancy = serializers.IntegerField(allow_null=True)
+    section = serializers.CharField(help_text="Where it is written: the path of the record, or summary or history")
+    record = serializers.IntegerField(allow_null=True)
+    field = serializers.CharField(allow_null=True)
 
 
 class BookSpouseSerializer(ReadableSerializer):
@@ -246,16 +257,9 @@ class BookSpouseSerializer(ReadableSerializer):
         fields = ["full_name", "age", "telephone", "house_address", "landmark", "education_level", "occupation"]
 
 
-class DoseSerializer(ReadableSerializer):
-    class Meta:
-        model = models.TdVaccination
-        fields = ["dose_no", "given_on", "batch_no"]
-
-
 class MotherBookSerializer(ReadableSerializer):
     emergency_contact = EmergencyContactSerializer()
     spouse = serializers.SerializerMethodField()
-    td_vaccinations = DoseSerializer(many=True)
     dangers = serializers.SerializerMethodField()
     books = serializers.SerializerMethodField()
 
@@ -264,8 +268,7 @@ class MotherBookSerializer(ReadableSerializer):
         fields = [
             "full_name", "age", "date_of_birth", "dob_is_estimated", "telephone", "nhis_no", "marital_status",
             "education_level", "occupation", "house_address", "landmark", "sub_district", "district", "region",
-            "emergency_contact", "emergency_transport_name", "emergency_transport_phone", "spouse", "td_vaccinations",
-            "dangers", "books",
+            "emergency_contact", "emergency_transport_name", "emergency_transport_phone", "spouse", "dangers", "books",
         ]  # fmt: skip
 
     def get_spouse(self, mother) -> BookSpouseSerializer(allow_null=True):
@@ -297,6 +300,7 @@ class MotherBookSerializer(ReadableSerializer):
                 "ultrasoundscans",
                 Prefetch("checklistanswers", models.ChecklistAnswer.objects.select_related("item").order_by("item")),
                 "pregnancy__delivery__babies",
+                "pregnancy__td_vaccinations",
             )
             .order_by("-pregnancy__pregnancy_no")
         )

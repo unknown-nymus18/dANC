@@ -3,10 +3,11 @@ from django.db import models
 from django.db.models import Case, F, Q, When
 from django.utils import timezone
 
+from ..limits import YOUNGEST_MOTHER
 from ..phones import is_phone, standard_phone
 from .constraints import one_of
 from .dates import check_past
-from .places import Location
+from .places import HealthFacility, Location
 
 
 class MaritalStatus(models.TextChoices):
@@ -62,6 +63,9 @@ class Mother(PersonDetails):
     """Everything about the mother herself (guide p.11-13)."""
 
     nhis_no = models.CharField("NHIS no.", max_length=50, null=True, blank=True, unique=True)
+    added_by_facility = models.ForeignKey(
+        HealthFacility, models.PROTECT, null=True, blank=True, related_name="+", help_text="Its staff can open her record"
+    )
     marital_status = models.CharField(max_length=20, choices=MaritalStatus, null=True, blank=True)
     emergency_contact_is_spouse = models.BooleanField(
         default=False, help_text="When true, the name and number are read from the current spouse"
@@ -93,6 +97,8 @@ class Mother(PersonDetails):
 
     def clean(self):
         super().clean()
+        if self.age is not None and self.age < YOUNGEST_MOTHER:
+            raise ValidationError({"date_of_birth": f"With this date she is {self.age} years old. Correct the date."})
         if self.telephone:
             self.telephone = standard_phone(self.telephone)
             if not is_phone(self.telephone):
