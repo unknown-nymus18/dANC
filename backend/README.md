@@ -88,7 +88,7 @@ Mothers have no username or password. They use the phone number on their record:
 A code lasts 2 minutes, works once, and stops after 5 wrong tries. A new code replaces the old one, and a number can
 ask for 5 an hour. The token lasts 7 days (`DJANGO_MOTHER_TOKEN_DAYS`) and ends if her phone number is changed. It does
 not open any staff endpoint, and gives no way to change the book. What she sees is listed in `antenatal/api/mother_book.py`:
-what the paper book holds, with HIV as 279 or 280, and without the danger alerts for staff.
+what the paper book holds, with HIV as 279 or 280, and the danger alerts in words for her (`antenatal/mother_dangers.py`).
 
 While developing, the code is printed in the terminal.
 

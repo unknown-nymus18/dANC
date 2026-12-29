@@ -48,6 +48,7 @@ in `dist/`, and the server must pass `/api/` on to the backend itself.
 | `components/RecordForm.jsx` | The form for any record. It comes from the backend's own field descriptions |
 | `components/Form.jsx`, `Control.jsx` | The form itself with its errors, and the box for each kind of field |
 | `pages/BookPage.jsx` | What a mother sees after her own login: her MCH Record Book, for reading only |
+| `components/Dangers.jsx`, `VisitCalendar.jsx` | Her dangers and her visits on a calendar, in that book |
 | `components/Alerts.jsx` | The danger alerts on a mother's page |
 | `components/ObstetricHistory.jsx`, `PreviousPregnancyForm.jsx` | The obstetric history of one pregnancy and its forms |
 | `components/ImportCare.jsx`, `Checklist.jsx`, `Counselling.jsx` | Importing earlier answers, the first-visit checklist and the counselling topics |

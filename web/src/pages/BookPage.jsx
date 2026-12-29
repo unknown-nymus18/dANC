@@ -1,8 +1,12 @@
-// The mother's own MCH Record Book, in the order of the paper one. It is for reading only: there are no forms here, and
+// The mother's own MCH Record Book, laid out like the paper one: two facing pages, and a tab for
+// each part in the colour it has there. It is for reading only: there are no forms here, and
 // the backend gives her login no way to change anything. What she gets is decided in antenatal/api/mother_book.py.
 
+import { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
+import Dangers from "../components/Dangers.jsx";
 import { Details } from "../components/records.jsx";
+import VisitCalendar from "../components/VisitCalendar.jsx";
 import { useLoad } from "../context.js";
 import { count, day, durationText } from "../fields.js";
 
@@ -17,30 +21,116 @@ function Filled({ items, empty = "Nothing is written here yet." }) {
   return found.length ? <Details items={found} /> : <p className="soft">{empty}</p>;
 }
 
-const Section = ({ title, children }) => <section className="card"><h2>{title}</h2>{children}</section>;
+const Section = ({ title, children }) => <section><h2>{title}</h2>{children}</section>;
+
+/** Two facing pages. On a phone the right one follows the left one. */
+const Spread = ({ left, right }) => <div className="spread"><div className="leaf">{left}</div><div className="leaf">{right}</div></div>;
+
+const PARTS = [["now", "Now"], ["you", "You"], ["visits", "Visits"], ["tests", "Tests"], ["health", "Health"], ["births", "Births"]];
+
+/** The part that is open. It is kept in the browser's history, so that the phone's back button turns back to it. */
+function usePart(parts) {
+  const read = () => (parts.some(([id]) => id === history.state?.part) ? history.state.part : parts[0][0]);
+  const [part, setPart] = useState(read);
+  useEffect(() => {
+    const turnBack = () => setPart(read());
+    addEventListener("popstate", turnBack);
+    return () => removeEventListener("popstate", turnBack);
+  });
+  const open = (id) => {
+    if (id === part) return;
+    history.pushState({ part: id }, "");
+    setPart(id);
+  };
+  return [part, open];
+}
 
 export default function BookPage({ login, id }) {
   const mother = useLoad("book", () => api("GET", "mother/book"));
   const { books } = mother;
   const book = books.find((b) => String(b.id) === id) || books[0];
+  const latest = book === books[0];
+  const parts = book ? PARTS : PARTS.slice(0, 2);
+  const [part, openPart] = usePart(parts);
+  const [visitId, setVisitId] = useState(book?.visits.at(-1)?.id);
+  const sheet = useRef(null);
+
+  const turnTo = (name) => {
+    openPart(name);
+    if (sheet.current.getBoundingClientRect().top < 0) sheet.current.scrollIntoView();
+  };
+  const openVisit = (visit) => {
+    setVisitId(visit);
+    turnTo("visits");
+  };
+
+  const pages = {
+    now: () => (
+      <>
+        {book?.next_visit_date && <NextVisit on={book.next_visit_date} />}
+        <Spread
+          left={latest ? <Dangers dangers={mother.dangers} /> : <CareSoFar coc={book.coc_card} />}
+          right={book
+            ? <VisitCalendar key={book.id} visits={book.visits} next={book.next_visit_date} onOpen={openVisit} />
+            : <Section title="No book yet"><p>The health facility opens your book at your first antenatal visit. After that you can read it here.</p></Section>}
+        />
+      </>
+    ),
+    you: () => <Spread left={<AboutYou mother={mother} />} right={book ? <><ThisPregnancy book={book} />{latest && <CareSoFar coc={book.coc_card} />}</> : <YourSpouse spouse={mother.spouse} />} />,
+    visits: () => <Visits visits={book.visits} chosen={visitId} onChoose={setVisitId} />,
+    tests: () => <Spread left={<LabResults results={book.lab_results} />} right={<><Scans scans={book.scans} /><Doses doses={mother.td_vaccinations} /></>} />,
+    health: () => <Health answers={book.checklist} />,
+    births: () => (
+      <Spread
+        left={<History history={book.history} />}
+        right={
+          <>
+            <Section title="Birth of this pregnancy">{book.delivery ? <Delivery delivery={book.delivery} /> : <p className="soft">This is filled in after you give birth.</p>}</Section>
+            <Feeding book={book} />
+          </>
+        }
+      />
+    ),
+  };
+
   return (
-    <div className="book">
-      <div>
-        <h1>{mother.full_name}</h1>
-        <p>{book ? `Your MCH Record Book, pregnancy ${book.pregnancy_no}` : "Your MCH Record Book"}</p>
+    <div className="book" data-part={part}>
+      <div className="book-title">
+        <div>
+          <h1>{mother.full_name}</h1>
+          <p>{book ? `Your MCH Record Book, pregnancy ${book.pregnancy_no}` : "Your MCH Record Book"}</p>
+        </div>
+        {books.length > 1 && (
+          <nav className="row" aria-label="Your books">
+            {books.map((b) => <a key={b.id} href={`#/me/${b.id}`} className="book-link" aria-current={b === book ? "page" : undefined}>{`Pregnancy ${b.pregnancy_no}`}</a>)}
+          </nav>
+        )}
       </div>
-      {books.length > 1 && (
-        <nav className="row" aria-label="Your books">
-          {books.map((b) => <a key={b.id} href={`#/me/${b.id}`} className="book-tab" aria-current={b === book ? "page" : undefined}>{`Pregnancy ${b.pregnancy_no}`}</a>)}
-        </nav>
-      )}
-      {book?.next_visit_date && <NextVisit on={book.next_visit_date} />}
-      {!book && <Section title="No book yet"><p>The health facility opens your book at your first antenatal visit. After that you can read it here.</p></Section>}
-      <AboutYou mother={mother} />
-      {book && <Pregnancy book={book} doses={mother.td_vaccinations} />}
-      <p className="soft small">
+      <Tabs parts={parts.map(([name, text]) => [name, name === "now" && !latest ? "Calendar" : text])} open={part} onOpen={turnTo} />
+      <div className="sheet" ref={sheet} role="tabpanel" id="book-page" aria-labelledby={`tab-${part}`}>{pages[part]()}</div>
+      <p className="book-foot soft small">
         {`You can read your book here, but not change it. If something is wrong or missing, tell your midwife at your next visit. Bring your paper book to every visit. You stay logged in on this phone until ${new Date(login.expires).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}. Log out if you share it.`}
       </p>
+    </div>
+  );
+}
+
+/** The coloured tabs on the edge of the book. The arrow keys move between them. */
+function Tabs({ parts, open, onOpen }) {
+  const move = (event) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const at = parts.findIndex(([name]) => name === open);
+    const [name] = parts[(at + step + parts.length) % parts.length];
+    onOpen(name);
+    document.getElementById(`tab-${name}`).focus();
+  };
+  return (
+    <div className="book-tabs" role="tablist" aria-label="Parts of your book" onKeyDown={move}>
+      {parts.map(([name, text]) => (
+        <button key={name} type="button" role="tab" id={`tab-${name}`} data-part={name} aria-selected={name === open} aria-controls="book-page" tabIndex={name === open ? 0 : -1} onClick={() => onOpen(name)}>{text}</button>
+      ))}
     </div>
   );
 }
@@ -60,7 +150,7 @@ function NextVisit({ on }) {
 }
 
 function AboutYou({ mother }) {
-  const { emergency_contact: contact, spouse } = mother;
+  const { emergency_contact: contact } = mother;
   return (
     <Section title="About you">
       <Filled items={[
@@ -76,101 +166,132 @@ function AboutYou({ mother }) {
         ["Emergency contact", joined(contact.name, contact.phone)],
         ["Emergency transport", joined(mother.emergency_transport_name, mother.emergency_transport_phone)],
       ]} />
-      {spouse && (
-        <>
-          <h3>Your spouse</h3>
-          <Filled items={[
-            ["Name", spouse.full_name], ["Age", spouse.age], ["Phone", spouse.telephone], ["Address", joined(spouse.house_address, spouse.landmark)],
-            ["Education", spouse.education_level], ["Occupation", spouse.occupation],
-          ]} />
-        </>
-      )}
+      <YourSpouse spouse={mother.books.length > 0 && mother.spouse} />
     </Section>
   );
 }
 
-function Pregnancy({ book, doses }) {
-  const { booking_bmi: bmi, coc_card: coc } = book;
-  const visits = [...book.visits].reverse(); // the latest first
+function YourSpouse({ spouse }) {
+  if (!spouse) return null;
   return (
     <>
-      <Section title="This pregnancy">
-        <Filled items={[
-          ["Baby is due", date(book.edd)],
-          ["Last menstrual period", date(book.lmp_date)],
-          ["Health facility", book.facility],
-          ["Midwife or doctor", book.primary_health_worker],
-          ["Serial number", book.register_serial_no],
-          ["Registration number", book.facility_registration_no],
-          ["Book issued on", date(book.book_issued_on)],
-          ["Your height", withUnit(book.height_cm, "cm")],
-          ["BMI at first visit", bmi && joined(Number(bmi.bmi), bmi.category)],
-          ["Weight to aim for by the due date", bmi?.desired_weight_min_kg && `${Number(bmi.desired_weight_min_kg)} to ${Number(bmi.desired_weight_max_kg)} kg`],
-          ["Contraception before", book.prior_contraception],
-          ["Problems in this pregnancy", book.pregnancy_problems],
-        ]} />
-        <h3>Care so far</h3>
-        <Filled items={[
-          ["Routine visits", coc.anc_visits], ["Malaria medicine (IPTp) doses", coc.ipt_doses], ["Td doses", coc.td_doses],
-          ["Hb tests", coc.hb_tests], ["HIV tests", coc.hiv_tests],
-        ]} />
-      </Section>
-
-      <Section title="Antenatal visits">
-        {visits.length ? visits.map((visit, i) => <Visit key={visit.id} visit={visit} open={i === 0} />) : <p className="soft">No visits are written here yet.</p>}
-      </Section>
-
-      <Section title="Lab results">
-        {book.lab_results.length ? (
-          <>
-            <ul className="lines">
-              {book.lab_results.map((result) => (
-                <li key={result.id}>
-                  <span>{result.test}<span className="soft small">{joined(day(result.sampled_on), result.details)}</span></span>
-                  <strong className={result.is_abnormal ? "red-pen" : ""}>{result.result ?? "Not back yet"}</strong>
-                </li>
-              ))}
-            </ul>
-            {book.lab_results.some((result) => result.is_abnormal) && <p className="soft small">Results in red are written in red pen in the paper book. Ask your midwife what they mean for you.</p>}
-          </>
-        ) : <p className="soft">No results are written here yet.</p>}
-      </Section>
-
-      <Section title="Scans">
-        {book.scans.length ? book.scans.map((scan) => (
-          <div key={scan.id} className="entry">
-            <h3>{day(scan.scanned_on)}</h3>
-            <Filled items={[
-              ["Age of the pregnancy", scan.gestational_age_days !== null && joined(count(Math.floor(scan.gestational_age_days / 7), "week"), count(scan.gestational_age_days % 7, "day"))],
-              ["How the baby lies", scan.presentation], ["Placenta", scan.placenta_location], ["Fluid around the baby", scan.amniotic_fluid], ["Anything unusual", scan.abnormality],
-            ].map(([name, value]) => [name, value || null])} />
-          </div>
-        )) : <p className="soft">No scans are written here yet.</p>}
-      </Section>
-
-      <Section title="Td vaccinations">
-        {doses.length ? (
-          <ul className="lines">
-            {doses.map((dose) => <li key={dose.dose_no}><span>{`Dose ${dose.dose_no}`}{dose.batch_no && <span className="soft small">{`Batch ${dose.batch_no}`}</span>}</span><strong>{date(dose.given_on) || "Date not known"}</strong></li>)}
-          </ul>
-        ) : <p className="soft">No doses are written here yet.</p>}
-      </Section>
-
-      <History history={book.history} />
-      <Health book={book} />
-      {book.delivery && <Section title="Birth"><Delivery delivery={book.delivery} /></Section>}
+      <h3>Your spouse</h3>
+      <Filled items={[
+        ["Name", spouse.full_name], ["Age", spouse.age], ["Phone", spouse.telephone], ["Address", joined(spouse.house_address, spouse.landmark)],
+        ["Education", spouse.education_level], ["Occupation", spouse.occupation],
+      ]} />
     </>
   );
 }
 
-function Visit({ visit, open }) {
-  const { nutrition } = visit;
+function ThisPregnancy({ book }) {
+  const { booking_bmi: bmi } = book;
   return (
-    <details className="entry" open={open}>
-      <summary>
-        <strong>{day(visit.visit_date)}</strong>
-        <span className="soft">{joined(visit.anc_no ? `Visit ${visit.anc_no}` : visit.visit_type, visit.gestation_weeks !== null && count(visit.gestation_weeks, "week"))}</span>
-      </summary>
+    <Section title="This pregnancy">
+      <Filled items={[
+        ["Baby is due", date(book.edd)],
+        ["Last menstrual period", date(book.lmp_date)],
+        ["Health facility", book.facility],
+        ["Midwife or doctor", book.primary_health_worker],
+        ["Serial number", book.register_serial_no],
+        ["Registration number", book.facility_registration_no],
+        ["Book issued on", date(book.book_issued_on)],
+        ["Your height", withUnit(book.height_cm, "cm")],
+        ["BMI at first visit", bmi && joined(Number(bmi.bmi), bmi.category)],
+        ["Weight to aim for by the due date", bmi?.desired_weight_min_kg && `${Number(bmi.desired_weight_min_kg)} to ${Number(bmi.desired_weight_max_kg)} kg`],
+        ["Contraception before", book.prior_contraception],
+        ["Problems in this pregnancy", book.pregnancy_problems],
+      ]} />
+    </Section>
+  );
+}
+
+const CareSoFar = ({ coc }) => (
+  <Section title="Care so far">
+    <Filled items={[
+      ["Routine visits", coc.anc_visits], ["Malaria medicine (IPTp) doses", coc.ipt_doses], ["Td doses", coc.td_doses],
+      ["Hb tests", coc.hb_tests], ["HIV tests", coc.hiv_tests],
+    ]} />
+  </Section>
+);
+
+function LabResults({ results }) {
+  return (
+    <Section title="Lab results">
+      {results.length ? (
+        <>
+          <ul className="lines">
+            {results.map((result) => (
+              <li key={result.id}>
+                <span>{result.test}<span className="soft small">{joined(day(result.sampled_on), result.details)}</span></span>
+                <strong className={result.is_abnormal ? "red-pen" : ""}>{result.result ?? "Not back yet"}</strong>
+              </li>
+            ))}
+          </ul>
+          {results.some((result) => result.is_abnormal) && <p className="soft small">Results in red are written in red pen in the paper book. Ask your midwife what they mean for you.</p>}
+        </>
+      ) : <p className="soft">No results are written here yet.</p>}
+    </Section>
+  );
+}
+
+function Scans({ scans }) {
+  return (
+    <Section title="Scans">
+      {scans.length ? scans.map((scan) => (
+        <div key={scan.id} className="entry">
+          <h3>{day(scan.scanned_on)}</h3>
+          <Filled items={[
+            ["Age of the pregnancy", scan.gestational_age_days !== null && joined(count(Math.floor(scan.gestational_age_days / 7), "week"), count(scan.gestational_age_days % 7, "day"))],
+            ["How the baby lies", scan.presentation], ["Placenta", scan.placenta_location], ["Fluid around the baby", scan.amniotic_fluid], ["Anything unusual", scan.abnormality],
+          ].map(([name, value]) => [name, value || null])} />
+        </div>
+      )) : <p className="soft">No scans are written here yet.</p>}
+    </Section>
+  );
+}
+
+function Doses({ doses }) {
+  return (
+    <Section title="Td vaccinations">
+      {doses.length ? (
+        <ul className="lines">
+          {doses.map((dose) => <li key={dose.dose_no}><span>{`Dose ${dose.dose_no}`}{dose.batch_no && <span className="soft small">{`Batch ${dose.batch_no}`}</span>}</span><strong>{date(dose.given_on) || "Date not known"}</strong></li>)}
+        </ul>
+      ) : <p className="soft">No doses are written here yet.</p>}
+    </Section>
+  );
+}
+
+/** The visits from the first to the last, and the one that is chosen. */
+function Visits({ visits, chosen, onChoose }) {
+  const strip = useRef(null);
+  const visit = visits.find((v) => v.id === chosen);
+  useEffect(() => {
+    // Only sideways: the page itself stays where it is
+    const button = strip.current?.querySelector("[aria-pressed=true]");
+    if (button) strip.current.scrollLeft = button.offsetLeft - (strip.current.clientWidth - button.offsetWidth) / 2;
+  }, [chosen]);
+  if (!visit) return <Section title="Antenatal visits"><p className="soft">No visits are written here yet.</p></Section>;
+  return (
+    <>
+      <div className="strip" ref={strip} role="group" aria-label="Your visits, from the first to the last">
+        {visits.map((v) => (
+          <button key={v.id} type="button" aria-pressed={v === visit} onClick={() => onChoose(v.id)}>
+            <strong>{day(v.visit_date)}</strong>
+            <span>{joined(v.anc_no ? `Visit ${v.anc_no}` : v.visit_type, v.gestation_weeks !== null && count(v.gestation_weeks, "week"))}</span>
+          </button>
+        ))}
+      </div>
+      <Visit visit={visit} />
+    </>
+  );
+}
+
+function Visit({ visit }) {
+  const { nutrition } = visit;
+  const readings = (
+    <Section title={visit.anc_no ? `Visit ${visit.anc_no}` : `${visit.visit_type} visit`}>
       <Filled items={[
         ["Weight", withUnit(visit.weight_kg, "kg")],
         ["Blood pressure", visit.bp_systolic && `${visit.bp_systolic}/${visit.bp_diastolic}`],
@@ -189,7 +310,12 @@ function Visit({ visit, open }) {
         ["Health facility", visit.facility],
         ["Seen by", visit.health_worker],
       ]} />
-      {visit.progress_notes.length > 0 && <><h3>Notes</h3>{visit.progress_notes.map((note) => <p key={note.id} className="note">{note.note}<span className="soft small">{note.health_worker}</span></p>)}</>}
+    </Section>
+  );
+  const talk = (
+    <Section title="Notes and advice">
+      {!visit.progress_notes.length && !nutrition && !visit.counselling.length && <p className="soft">No notes were written at this visit.</p>}
+      {visit.progress_notes.map((note) => <p key={note.id} className="note">{note.note}<span className="soft small">{note.health_worker}</span></p>)}
       {nutrition && (
         <>
           <h3>Food and nutrition</h3>
@@ -197,8 +323,9 @@ function Visit({ visit, open }) {
         </>
       )}
       {visit.counselling.length > 0 && <><h3>What you talked about</h3><ul>{visit.counselling.map((topic) => <li key={topic}>{topic}</li>)}</ul></>}
-    </details>
+    </Section>
   );
+  return <Spread left={readings} right={talk} />;
 }
 
 function History({ history }) {
@@ -268,9 +395,24 @@ function Delivery({ delivery }) {
   );
 }
 
-/** The first-visit questions and examination, and how her last child was fed. */
-function Health({ book }) {
-  const categories = [...new Set(book.checklist.map((answer) => answer.category))];
+/** The first-visit questions and examination: her own health on the left, her family and the examination on the right. */
+function Health({ answers }) {
+  const categories = [...new Set(answers.map((answer) => answer.category))];
+  if (!categories.length) return <Section title="Your health at the first visit"><p className="soft">Nothing is written here yet.</p></Section>;
+  const list = (category) => (
+    <Section key={category} title={category}>
+      <ul className="lines">
+        {answers.filter((answer) => answer.category === category).map((answer) => (
+          <li key={answer.id}><span>{answer.name}{answer.details && <span className="soft small">{answer.details}</span>}</span><strong>{answer.answer}</strong></li>
+        ))}
+      </ul>
+    </Section>
+  );
+  const half = Math.ceil(categories.length / 2);
+  return <Spread left={categories.slice(0, half).map(list)} right={categories.slice(half).map(list)} />;
+}
+
+function Feeding({ book }) {
   const fed = [
     ["Last child breastfed", yesNo(book.last_child_breastfed)],
     ["Only breast milk", yesNo(book.last_child_exclusive_bf)],
@@ -278,20 +420,5 @@ function Health({ book }) {
     ["Reason for less than 6 months", book.exclusive_bf_short_reason],
     ["Breastfed in total", book.total_bf_months !== null ? durationText(book.total_bf_months) : null],
   ];
-  return (
-    <Section title="Your health at the first visit">
-      {!categories.length && <p className="soft">Nothing is written here yet.</p>}
-      {categories.map((category) => (
-        <div key={category}>
-          <h3>{category}</h3>
-          <ul className="lines">
-            {book.checklist.filter((answer) => answer.category === category).map((answer) => (
-              <li key={answer.id}><span>{answer.name}{answer.details && <span className="soft small">{answer.details}</span>}</span><strong>{answer.answer}</strong></li>
-            ))}
-          </ul>
-        </div>
-      ))}
-      {fed.some(([, value]) => value) && <><h3>Feeding your last child</h3><Filled items={fed} /></>}
-    </Section>
-  );
+  return fed.some(([, value]) => value) && <Section title="Feeding your last child"><Filled items={fed} /></Section>;
 }

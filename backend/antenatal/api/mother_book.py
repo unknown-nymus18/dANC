@@ -1,8 +1,7 @@
 """The MCH Record Book as the mother reads it on her phone. She can only read: health workers write in the book.
 
-Every field is named here, so that a new column does not reach her before somebody has decided that it should. The
-danger alerts are for staff and not in the paper book, so they are not here either. HIV is given as the book writes it:
-279 or 280.
+Every field is named here, so that a new column does not reach her before somebody has decided that it should. HIV is
+given as the book writes it: 279 or 280. The dangers are the alerts that staff see, in words for her.
 """
 
 from django.db.models import Prefetch
@@ -15,6 +14,7 @@ from rest_framework.views import APIView
 from accounts.authentication import MotherTokenAuthentication
 
 from .. import models, services
+from ..mother_dangers import dangers
 from ..models.birth import AttendantType, PlaceType
 from .serializers import BookingBmiSerializer, CocCardSerializer, EmergencyContactSerializer, ObstetricSummarySerializer
 
@@ -229,6 +229,17 @@ class BookSerializer(ReadableSerializer):
         return BookHistorySerializer(services.obstetric_history(book.pregnancy)).data
 
 
+class DangerSerializer(serializers.Serializer):
+    level = serializers.ChoiceField(["danger", "watch"])
+    group = serializers.ChoiceField(["now", "history"], help_text="This pregnancy, or her history")
+    title = serializers.CharField()
+    value = serializers.CharField(allow_blank=True)
+    unit = serializers.CharField(allow_blank=True)
+    text = serializers.CharField(allow_blank=True)
+    date = serializers.DateField(allow_null=True)
+    pregnancy_no = serializers.IntegerField(allow_null=True)
+
+
 class BookSpouseSerializer(ReadableSerializer):
     class Meta:
         model = models.Spouse
@@ -245,6 +256,7 @@ class MotherBookSerializer(ReadableSerializer):
     emergency_contact = EmergencyContactSerializer()
     spouse = serializers.SerializerMethodField()
     td_vaccinations = DoseSerializer(many=True)
+    dangers = serializers.SerializerMethodField()
     books = serializers.SerializerMethodField()
 
     class Meta:
@@ -253,12 +265,15 @@ class MotherBookSerializer(ReadableSerializer):
             "full_name", "age", "date_of_birth", "dob_is_estimated", "telephone", "nhis_no", "marital_status",
             "education_level", "occupation", "house_address", "landmark", "sub_district", "district", "region",
             "emergency_contact", "emergency_transport_name", "emergency_transport_phone", "spouse", "td_vaccinations",
-            "books",
+            "dangers", "books",
         ]  # fmt: skip
 
     def get_spouse(self, mother) -> BookSpouseSerializer(allow_null=True):
         spouse = next((s for s in mother.spouses.all() if s.is_current), None)
         return spouse and BookSpouseSerializer(spouse).data
+
+    def get_dangers(self, mother) -> DangerSerializer(many=True):
+        return DangerSerializer(dangers(mother), many=True).data
 
     def get_books(self, mother) -> BookSerializer(many=True):
         visits = (

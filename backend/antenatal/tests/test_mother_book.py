@@ -1,14 +1,18 @@
 """A mother reads her own MCH Record Book. She sees nobody else's, and changes nothing."""
 
 import json
+import re
 from datetime import timedelta
+from pathlib import Path
 
 from django.apps import apps
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.models import AuditEntry, MotherToken
+from antenatal import alerts
 from antenatal import models as m
+from antenatal.mother_dangers import PRIVATE, WORDS
 
 from .test_api import ApiTestCase
 
@@ -148,11 +152,36 @@ class MotherBookTest(ApiTestCase):
         for word in ("Token", "Mother"):
             self.assertEqual(APIClient().get(BOOK, HTTP_AUTHORIZATION=f"{word} {staff}").status_code, 401)
 
-    def test_no_alerts_and_not_kept_by_the_browser(self):
-        self.visit(self.registration, 1, bp_systolic=170, bp_diastolic=115)
-        reply = self.phone.get(BOOK)
-        self.assertNotIn("alert", reply.content.decode().lower())
-        self.assertEqual(reply["Cache-Control"], "no-store")
+    def test_dangers_in_her_words(self):
+        visit = self.visit(self.registration, 1, bp_systolic=170, bp_diastolic=115, urine_protein="++")
+        self.result("HB", numeric_value="6.5")
+        self.result("SICKLING", "SS")
+        dangers = self.read()["dangers"]
+        found = {d["title"]: d for d in dangers}
+        pressure = found["Very high blood pressure"]
+        self.assertEqual((pressure["level"], pressure["group"], pressure["value"]), ("danger", "now", "170/115"))
+        self.assertEqual(pressure["date"], str(visit.visit_date))
+        self.assertIn("Your blood is very low (severe anaemia)", found)
+        self.assertIn("Sickling: a result to talk about", found)
+        self.assertNotRegex(json.dumps(dangers), r"refer|\bher\b|\bshe\b|guide")
+
+    def test_hiv_is_not_named_among_the_dangers(self):
+        self.result("HIV", "279", details="On treatment")
+        dangers = self.read()["dangers"]
+        self.assertEqual([d["title"] for d in dangers], ["A lab result to talk about"])
+        self.assertNotRegex(json.dumps(dangers), "HIV|279|treatment")
+
+    def test_every_alert_has_words_for_her(self):
+        """A new alert for staff needs a wording here too."""
+        source = Path(alerts.__file__).read_text(encoding="utf8")
+        titles = set(re.findall(r"""(?:add\(|title = |if .* else )[^"\n]*"([A-Z][^"]+)\"""", source))
+        titles |= set(re.findall(r'title = "([^"]+)"', source)) - {""}
+        titles = {t for t in titles if "{" not in t} - {"Alcohol"}  # sentences with a value, and a checklist item
+        self.assertGreater(len(titles), 25)
+        self.assertEqual({t for t in titles if t not in WORDS and t not in PRIVATE}, set())
+
+    def test_not_kept_by_the_browser(self):
+        self.assertEqual(self.phone.get(BOOK)["Cache-Control"], "no-store")
 
     def test_without_a_book(self):
         mother = m.Mother.objects.create(full_name="Yaa", telephone="0244000222")
