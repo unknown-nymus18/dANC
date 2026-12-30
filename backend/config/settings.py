@@ -24,6 +24,11 @@ def env_list(name):
 SECRET_KEY = env("DJANGO_SECRET_KEY")
 DEBUG = env("DJANGO_DEBUG", "false").lower() == "true"
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS")
+if DEBUG and set(ALLOWED_HOSTS) - {"localhost", "127.0.0.1", "[::1]"}:
+    raise ImproperlyConfigured(
+        "DJANGO_DEBUG=true is only for your own computer, because its error pages show patient data and settings. "
+        "Set DJANGO_DEBUG=false, or leave only localhost and 127.0.0.1 in DJANGO_ALLOWED_HOSTS."
+    )
 CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS")
 CORS_ALLOWED_ORIGINS = env_list("DJANGO_CORS_ORIGINS")  # websites whose pages may call the API
 BEHIND_PROXY = env("DJANGO_BEHIND_PROXY", "false").lower() == "true"
@@ -60,6 +65,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "accounts.middleware.NoStoreMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -125,6 +131,11 @@ AUTH_PASSWORD_VALIDATORS = [
     )
 ]
 
+# Counts logins and codes, see accounts/devices.py. With room enough, or a flood of made-up names pushes out real counts
+CACHES = {
+    "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "OPTIONS": {"MAX_ENTRIES": 200_000}}
+}
+
 LANGUAGE_CODE = "en-gb"
 TIME_ZONE = "Africa/Accra"
 USE_I18N = True
@@ -161,6 +172,7 @@ REST_FRAMEWORK = {
         "accounts.authentication.ExpiringTokenAuthentication",
         "rest_framework.authentication.SessionAuthentication",
     ],
+    "DEFAULT_METADATA_CLASS": "antenatal.api.metadata.Metadata",
     "DEFAULT_PERMISSION_CLASSES": ["antenatal.api.permissions.ModelPermissions"],
     # No browsable pages: their filters list the names of all mothers
     "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
@@ -176,7 +188,9 @@ REST_FRAMEWORK = {
         # Phone networks put many mothers behind one address, so the limits per address are loose
         "code_request": "30/min",
         "code_login": "30/min",
+        # For each number and browser, see accounts/devices.py
         "code_per_number": "5/hour",
+        "code_per_number_day": "20/day",
         "open_record": "20/hour",  # for each person, so that nobody can try numbers to see who is pregnant
     },
     # Proxies in front of Django. With 0, X-Forwarded-For is ignored, since anyone can fake it to dodge the limit.

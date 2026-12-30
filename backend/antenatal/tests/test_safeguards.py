@@ -227,7 +227,6 @@ class LoginTest(ApiTestCase):
         login = {"username": "margaret", "password": "kotoku-2016"}
         client = APIClient()
         old = client.post("/api/login/", login).data["token"]
-        self.assertEqual(client.post("/api/login/", login).data["token"], old)
         Token.objects.update(created=timezone.now() - timedelta(hours=13))
         client.credentials(HTTP_AUTHORIZATION=f"Token {old}")
         self.assertEqual(client.get("/api/mothers/").status_code, 401)

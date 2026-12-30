@@ -1,7 +1,7 @@
 // Tables of records and single records, with their buttons to add, edit and delete.
 
 import { useState } from "react";
-import { api, fieldsOf } from "../api.js";
+import { api, fieldsOf, mayDelete } from "../api.js";
 import { useApp, useLoad } from "../context.js";
 import { lookUp, words } from "../fields.js";
 import { usePlace } from "../place.jsx";
@@ -58,7 +58,7 @@ export function RecordTable({ title, path, params = {}, columns, fixed = {}, pk 
   const app = useApp();
   const place = usePlace();
   const load = async (page) => {
-    const fields = await fieldsOf(path);
+    const [fields, deletes] = [await fieldsOf(path), await mayDelete(path)];
     const reply = await api("GET", path, { params: { ...params, page } });
     const rows = [];
     for (const record of reply.results) {
@@ -66,7 +66,7 @@ export function RecordTable({ title, path, params = {}, columns, fixed = {}, pk 
       for (const name of columns) texts.push(await lookUp(name, record[name], fields?.[name]));
       rows.push({ record, texts });
     }
-    return { page, fields, reply, rows };
+    return { page, fields, deletes, reply, rows };
   };
   const first = useLoad(`table ${path} ${JSON.stringify(params)}`, async () => {
     let shown = await load(1);
@@ -77,7 +77,7 @@ export function RecordTable({ title, path, params = {}, columns, fixed = {}, pk 
     while (shown.reply.next && !isHere()) shown = await load(shown.page + 1);
     return isHere() ? shown : start;
   });
-  const [{ page, fields, reply, rows }, setShown] = useState(first);
+  const [{ page, fields, deletes, reply, rows }, setShown] = useState(first);
   const turn = (to) => app.attempt(async () => setShown(await load(to)));
 
   return (
@@ -97,7 +97,7 @@ export function RecordTable({ title, path, params = {}, columns, fixed = {}, pk 
                     </td>
                   ))}
                   <td className="actions">
-                    {fields && <><EditButton {...{ path, record, fixed }} id={record[pk]} /> <DeleteButton path={path} id={record[pk]} /></>}
+                    {fields && <EditButton {...{ path, record, fixed }} id={record[pk]} />} {deletes && <DeleteButton path={path} id={record[pk]} />}
                   </td>
                 </tr>
               ))}
@@ -122,16 +122,16 @@ export const Details = ({ items, marked }) => <dl>{items.map(([name, value, fiel
 /** One record with all its values. texts: what to show for a field in place of its value. */
 export function RecordCard({ title, path, id, record, fixed = {}, hidden = [], texts = {}, deleted }) {
   const place = usePlace();
-  const { fields, items } = useLoad(`card ${path} ${id}`, async () => {
+  const { fields, deletes, items } = useLoad(`card ${path} ${id}`, async () => {
     const fields = await fieldsOf(path);
     const items = [];
     for (const [name, value] of Object.entries(record)) {
       if (name === "id" || name in fixed || hidden.includes(name) || value === null) continue;
       items.push([fields?.[name]?.label || words(name), texts[name] ?? (await lookUp(name, value, fields?.[name])), name]);
     }
-    return { fields, items };
+    return { fields, deletes: await mayDelete(path), items };
   });
-  const buttons = fields && <div className="row"><EditButton {...{ path, id, record, fixed }} /><DeleteButton {...{ path, id, deleted }} /></div>;
+  const buttons = fields && <div className="row"><EditButton {...{ path, id, record, fixed }} />{deletes && <DeleteButton {...{ path, id, deleted }} />}</div>;
   return <Card id={path} title={title} buttons={buttons}>{items.length ? <Details items={items} marked={place.section === path ? place.field : null} /> : <p className="soft">No details filled in.</p>}</Card>;
 }
 

@@ -1,0 +1,27 @@
+# The web server in front of the app: https for everyone, the finished website, and /api/ and /admin/ passed on to Django.
+# https://caddyserver.com gets the certificate and renews it. README.md in backend/ says how to start everything.
+#
+# DANC_ADDRESS is the website's name, such as antenatal.example.org. It must point to this computer, with ports 80 and 443 open.
+
+{$DANC_ADDRESS} {
+	encode gzip
+
+	@backend path /api/* /admin/* /static/*
+	handle @backend {
+		# Sets X-Forwarded-For and X-Forwarded-Proto itself, and ignores what a visitor sends in them
+		reverse_proxy 127.0.0.1:{$DANC_PORT:8000}
+	}
+
+	handle {
+		root * {$DANC_WEBSITE:../web/dist}
+		file_server
+		header {
+			# Only our own scripts, no pages around ours, and always https
+			Content-Security-Policy "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+			Strict-Transport-Security "max-age=3600"
+			X-Content-Type-Options nosniff
+			Referrer-Policy same-origin
+			-Server
+		}
+	}
+}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, setLogin } from "../api.js";
+import { loginCall, setLogin } from "../api.js";
 import { Field, Form } from "../components/Form.jsx";
 import { useApp } from "../context.js";
 
@@ -14,12 +14,12 @@ export default function MotherLoginPage() {
   }, [asked]);
 
   const requestCode = async () => {
-    const reply = await api("POST", "mother/request-code", { body: { telephone } });
+    const reply = await loginCall("mother/request-code", { telephone });
     app.notify(reply.detail);
     setAsked((times) => times + 1);
   };
   const logIn = async () => {
-    const reply = await api("POST", "mother/login", { body: { telephone, code: code.current.value } });
+    const reply = await loginCall("mother/login", { telephone, code: code.current.value });
     setLogin({ kind: "mother", token: reply.token, name: reply.mother.full_name, expires: reply.expires_at });
     app.go("#/me");
   };
@@ -34,7 +34,6 @@ export default function MotherLoginPage() {
           </Field>
         </div>
       </Form>
-      <p className="small soft">Testing: if the backend has an mNotify key, this sends a real, paid text. Without a key, the code is printed in the backend's terminal.</p>
       {asked > 0 && (
         <Form button="Log in" send={logIn}>
           <div className="fields">

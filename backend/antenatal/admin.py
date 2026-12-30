@@ -1,10 +1,31 @@
-from django.contrib import admin
+from copy import copy
 
-from accounts import access
+from django import forms
+from django.contrib import admin, messages
+
+from accounts import access, audit
 from accounts.models import AccessEntry
 
 from . import models
+from .cautions import cautions
 from .phones import standard_search
+
+
+class CautionForm(forms.ModelForm):
+    """Asks for a reason when something is unusual but possible, as the website does."""
+
+    caution_reason = forms.CharField(
+        label="Reason, if unusual", required=False, max_length=500, help_text="Only needed when a warning asks for it. It is kept"
+    )
+
+    def _post_clean(self):
+        before = cautions(copy(self.instance)) if self.instance.pk else []
+        super()._post_clean()  # puts what was typed on the record, and checks the rules
+        self.found = [] if self.errors else [text for text in cautions(self.instance) if text not in before]
+        if self.found and len(self.cleaned_data.get("caution_reason", "").strip()) < 3:
+            for text in self.found:
+                self.add_error(None, text)
+            self.add_error("caution_reason", "Correct the record, or write here why this is right and save again.")
 
 
 class ReadableAdmin(admin.ModelAdmin):
@@ -18,6 +39,12 @@ class ReadableAdmin(admin.ModelAdmin):
         if record is not None:
             access.log(request.user, [record], AccessEntry.How.OPEN)
         return record
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if getattr(form, "found", None):
+            reason = form.cleaned_data["caution_reason"].strip()
+            audit.write(obj, "confirm", {"cautions": [None, form.found], "reason": [None, reason]})
 
     def get_readonly_fields(self, request, obj=None):
         """A registration's id is its pregnancy. Changing it would save a second copy, not move the record."""
@@ -83,6 +110,7 @@ class HealthWorkerAdmin(ReadableAdmin):
 
 @admin.register(models.Mother)
 class MotherAdmin(ReadableAdmin):
+    form = CautionForm
     list_display = ["full_name", "age", "nhis_no", "telephone", "district"]
     list_filter = ["region"]
     search_fields = ["full_name", "nhis_no", "telephone"]
@@ -99,6 +127,13 @@ class PregnancyAdmin(ReadableAdmin):
     search_fields = ["mother__full_name", "mother__nhis_no"]
     inlines = [TdInline]
 
+    def save_related(self, request, form, formsets, change):
+        """Doses are saved together with the pregnancy, so what is unusual about them is told afterwards."""
+        super().save_related(request, form, formsets, change)
+        for dose in form.instance.td_vaccinations.all():
+            for text in cautions(dose):
+                self.message_user(request, f"Please check dose {dose.dose_no}. {text}", messages.WARNING)
+
 
 @admin.register(models.AntenatalRegistration)
 class AntenatalRegistrationAdmin(ReadableAdmin):
@@ -110,6 +145,7 @@ class AntenatalRegistrationAdmin(ReadableAdmin):
 
 @admin.register(models.AncVisit)
 class AncVisitAdmin(ReadableAdmin):
+    form = CautionForm
     list_display = ["registration", "visit_date", "gestation_weeks", "weight_kg", "next_visit_date"]
     list_select_related = ["registration__pregnancy__mother"]
     list_filter = ["facility"]

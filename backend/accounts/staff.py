@@ -4,19 +4,17 @@ The facility decides which patients someone sees. So whoever is in charge only r
 and only an administrator can move a person to another one.
 """
 
-import secrets
 from functools import partial
 
 from django.conf import settings
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
-from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, serializers, viewsets
 from rest_framework.authtoken.models import Token
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied, Throttled, ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
@@ -25,12 +23,12 @@ from rest_framework.views import APIView
 from antenatal.api.serializers import RecordSerializer
 from antenatal.models import HealthWorker
 
-from . import sms
+from . import devices, sms
 from .access import facility_of
-from .mother_login import CodeLogin, CodeRequest, MessageReply, NumberThrottle, SmsUnavailable, TelephoneField
+from .mother_login import CodeLogin, CodeRequest, MessageReply, SmsUnavailable, TelephoneField
 from .models import StaffCode, User
 from .roles import HEALTH_WORKER, IN_CHARGE, role
-from .views import LoginResponse, login_reply
+from .views import LoginResponse, account_of, login_reply, password_count
 
 NUMBER_TAKEN = "Someone else on the staff already logs in with this number."
 
@@ -88,6 +86,10 @@ class StaffSerializer(RecordSerializer):
         return super().to_representation(worker)
 
     def validate_telephone(self, number):
+        user = getattr(self.instance, "user", None)
+        if user and number != self.instance.telephone and not self.context["request"].user.is_superuser:
+            # Whoever holds the number can choose a new password, and so becomes this person
+            raise serializers.ValidationError("Only an administrator can change someone's phone number.")
         others = User.objects.filter(telephone=number)
         if self.instance is not None:
             others = others.exclude(health_worker=self.instance)
@@ -242,23 +244,13 @@ class StaffCodeView(APIView):
         serializer = CodeRequest(data=request.data)
         serializer.is_valid(raise_exception=True)
         telephone = serializer.validated_data["telephone"]
-        throttle = NumberThrottle(f"staff-{telephone}")
-        if not throttle.allow_request(request, self):
-            raise Throttled(throttle.wait())
         user = staff_with(telephone).first()
-        if user:
-            code = f"{secrets.randbelow(1_000_000):06}"
-            StaffCode.objects.update_or_create(
-                user=user,
-                defaults={
-                    "telephone": telephone,
-                    "code_hash": StaffCode.hash(telephone, code),
-                    "created": timezone.now(),
-                    "wrong_tries": 0,
-                },
-            )
+        account = account_of(user) if user else f"no-staff-{telephone}"
+        devices.limit_codes(request, self, devices.count_for(account, serializer.validated_data.get("device")))
+        code = StaffCode.new_for(telephone, user=user) if user else None
+        if code:
             transaction.on_commit(partial(sms.send_in_background, telephone, code))
-        return Response({"detail": "If this number is on the staff list, a code is on its way."}, status=202)
+        return Response({"detail": "If this number is on the staff list, a code is on its way. Wait a minute before you ask again."}, status=202)
 
 
 class SetPasswordView(APIView):
@@ -285,7 +277,11 @@ class SetPasswordView(APIView):
                 validate_password(password, user)
             except DjangoValidationError as error:
                 return Response({"password": error.messages}, status=400)  # the code can be used again
+            request.user = user  # for the audit trail
             user.set_password(password)
             user.save(update_fields=["password"])
             end_logins(user)  # whoever knew the old password is out, and the code works once
-            return Response(login_reply(user))
+            device = serializer.validated_data.get("device")
+            for count in {password_count(user.username), password_count(user.username, device)}:
+                devices.password_was_right(count)  # not locked out any more
+            return Response(login_reply(user, device))

@@ -1,15 +1,35 @@
-// Talks to the backend, and keeps the login and the list of calls.
+// Talks to the backend, and keeps the login.
+
+import { IDLE_LIMIT, idleFor, markActive } from "./idle.js";
 
 const KEY = "danc-login";
+const DEVICE = "danc-device";
 export let login = JSON.parse(sessionStorage.getItem(KEY) || "null"); // ends when the tab closes
 
 export function setLogin(value) {
   login = value;
   if (value) sessionStorage.setItem(KEY, JSON.stringify(value));
   else sessionStorage.removeItem(KEY);
+  if (value?.kind === "staff") markActive(value);
   metaCache.clear();
   listCache.clear();
   document.dispatchEvent(new CustomEvent("login-changed"));
+}
+
+/** Forget the login here at once, and end it on the backend too, without waiting for the answer. */
+export function endLogin() {
+  const { kind, token } = login;
+  setLogin(null);
+  const path = kind === "mother" ? "mother/logout" : "logout";
+  fetch(`/api/${path}/`, { method: "POST", keepalive: true, headers: { Authorization: `${kind === "mother" ? "Mother" : "Token"} ${token}` } }).catch(() => {});
+}
+
+/** Asks for a login or a code. The backend knows this browser by `device`, so that strangers cannot use up its tries. */
+export async function loginCall(path, body) {
+  const device = localStorage.getItem(DEVICE);
+  const reply = await api("POST", path, { body: device ? { ...body, device } : body });
+  if (reply.device) localStorage.setItem(DEVICE, reply.device);
+  return reply;
 }
 
 export class ApiError extends Error {
@@ -39,7 +59,6 @@ export async function api(method, path, { params, body } = {}) {
   const headers = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (login) headers.Authorization = `${login.kind === "mother" ? "Mother" : "Token"} ${login.token}`;
-  const started = performance.now();
   let status = 0;
   let data;
   try {
@@ -54,9 +73,6 @@ export async function api(method, path, { params, body } = {}) {
   } catch {
     data = "The website's own server (npm run dev) does not answer.";
   }
-  document.dispatchEvent(
-    new CustomEvent("api-call", { detail: { method, url, status, ms: Math.round(performance.now() - started), body, data } }),
-  );
   if (status < 200 || status > 299) {
     if (status === 401 && login) {
       setLogin(null);
@@ -80,8 +96,13 @@ function remember(cache, key, load) {
   return cache.get(key);
 }
 
+const metaOf = (path) => remember(metaCache, path, () => api("OPTIONS", path));
+
 /** The fields of an endpoint as the backend describes them, or null when this user may not add records. */
-export const fieldsOf = (path) => remember(metaCache, path, async () => (await api("OPTIONS", path)).actions?.POST || null);
+export const fieldsOf = async (path) => (await metaOf(path)).actions?.POST || null;
+
+/** Whether this user may delete records of an endpoint. */
+export const mayDelete = async (path) => Boolean((await metaOf(path)).can_delete);
 
 /** Every record of a short list, such as the facilities. The API gives 50 at a time. */
 export const all = (path, params = {}) =>
@@ -93,3 +114,6 @@ export const all = (path, params = {}) =>
       if (!reply.next) return found;
     }
   });
+
+// A tab that is opened again, or a computer that was off, must not show the patients of whoever left long ago
+if (login?.kind === "staff" && idleFor(login) >= IDLE_LIMIT) endLogin();

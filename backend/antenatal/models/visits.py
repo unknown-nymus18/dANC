@@ -74,7 +74,7 @@ class AncVisit(BaseModel):
     ipt_sp_given = models.BooleanField("IPTp (SP) given", default=False)
     dewormer_given = models.BooleanField(default=False)
     llin_supplied = models.BooleanField("mosquito net supplied", default=False)
-    complaints_remarks = models.TextField(null=True, blank=True)
+    complaints_remarks = models.TextField(null=True, blank=True, help_text="The mother can read this in her book")
     next_visit_date = models.DateField(null=True, blank=True)
 
     objects = AncVisitQuerySet.as_manager()
@@ -140,7 +140,10 @@ class AncVisit(BaseModel):
 class ProgressNote(BaseModel):
     visit = models.ForeignKey(AncVisit, models.PROTECT, related_name="progress_notes")
     health_worker = models.ForeignKey(HealthWorker, models.PROTECT, help_text="May differ from the visit's")
-    note = models.TextField()
+    note = models.TextField(help_text="The mother can read this in her book, unless it is only for staff")
+    staff_only = models.BooleanField(
+        "only for staff", default=False, help_text="Yes hides it from her book, which others may see on her phone too"
+    )
 
     class Meta:
         db_table = "progress_note"
@@ -190,7 +193,7 @@ class NutritionCounselling(BaseModel):
     feeding_history = models.TextField(null=True, blank=True, help_text="Meal frequency, variety and hygiene")
     analysis = models.TextField(null=True, blank=True, help_text="Gaps found")
     agreed_actions = models.TextField(null=True, blank=True, help_text="One or two actions")
-    remarks = models.TextField(null=True, blank=True)
+    remarks = models.TextField(null=True, blank=True, help_text="The mother can read this in her book")
 
     class Meta:
         db_table = "nutrition_counselling"

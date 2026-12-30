@@ -20,7 +20,7 @@ PASSWORD = "sunny-Kotoku-41"
 
 
 @override_settings(SMS_BACKEND=f"{fake_sms.__module__}.fake_sms")
-class StaffTest(ApiTestCase):
+class StaffTestCase(ApiTestCase):
     def setUp(self):
         super().setUp()
         outbox.clear()
@@ -53,6 +53,8 @@ class StaffTest(ApiTestCase):
         client.credentials(HTTP_AUTHORIZATION=f"Token {self.choose(outbox[-1][1]).data['token']}")
         return person, client
 
+
+class StaffTest(StaffTestCase):
     def test_from_one_form_to_a_signed_visit(self):
         Group.objects.all().delete()  # nobody ran create_roles
         person = self.add(telephone="+233 24 400 0111")
@@ -62,7 +64,7 @@ class StaffTest(ApiTestCase):
         reply = self.choose(outbox[-1][1])
         self.assertEqual((reply.status_code, reply.data["name"], reply.data["manages_staff"]), (200, "Esi Owusu", False))
         self.assertEqual(self.get(f"staff/{person['id']}")["login"], "active")
-        self.assertEqual(self.log_in("+233244000111").status_code, 200)
+        reply = self.log_in("+233244000111")
         self.client = APIClient()
         self.client.credentials(HTTP_AUTHORIZATION=f"Token {reply.data['token']}")
         _, pregnancy = self.register()
@@ -90,7 +92,8 @@ class StaffTest(ApiTestCase):
         self.admin.health_worker = m.HealthWorker.objects.create(full_name="Boss", cadre="doctor", facility=self.facility)
         self.admin.save()
         boss = f"/api/staff/{self.admin.health_worker_id}/"
-        self.assertEqual(client.patch(boss, {"telephone": "0200777666"}, format="json").status_code, 403)
+        self.assertEqual(client.patch(boss, {"cadre": "nurse"}, format="json").status_code, 403)
+        self.assertEqual(client.patch(boss, {"telephone": "0200777666"}, format="json").status_code, 400)
         self.assertEqual(client.post(f"{boss}remove-access/").status_code, 403)
         self.assertEqual(client.patch(f"/api/health-workers/{self.midwife.pk}/", {"full_name": "X"}).status_code, 403)
 

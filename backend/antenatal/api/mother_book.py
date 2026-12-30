@@ -279,10 +279,11 @@ class MotherBookSerializer(ReadableSerializer):
         return DangerSerializer(dangers(mother), many=True).data
 
     def get_books(self, mother) -> BookSerializer(many=True):
+        notes = models.ProgressNote.objects.filter(staff_only=False).select_related("health_worker")
         visits = (
             models.AncVisit.objects.with_numbers()
             .select_related("facility", "health_worker", "nutrition_counselling__health_worker")
-            .prefetch_related("progress_notes__health_worker", "counselling__topic")
+            .prefetch_related(Prefetch("progress_notes", notes), "counselling__topic")
             .order_by("visit_date")
         )
         books = (

@@ -25,7 +25,7 @@ def fake_sms(telephone, code):
 
 
 @override_settings(SMS_BACKEND=f"{__name__}.fake_sms")
-class MotherLoginTest(ApiTestCase):
+class MotherLoginTestCase(ApiTestCase):
     def setUp(self):
         super().setUp()
         outbox.clear()
@@ -53,6 +53,8 @@ class MotherLoginTest(ApiTestCase):
     def me(self, token):
         return APIClient().get("/api/mother/me/", HTTP_AUTHORIZATION=f"Mother {token}")
 
+
+class MotherLoginTest(MotherLoginTestCase):
     def test_login_and_logout(self):
         self.assertEqual(self.ask("+233 20 011 1222").status_code, 202)
         self.assertEqual(outbox[0][0], PHONE)
@@ -85,8 +87,10 @@ class MotherLoginTest(ApiTestCase):
         self.assertEqual(self.login(code).status_code, 400)
 
     def test_new_code_replaces_the_old_one(self):
-        with patch("accounts.mother_login.secrets.randbelow", side_effect=[111111, 222222]):
-            old, new = self.code(), self.code()
+        with patch("accounts.models.secrets.randbelow", side_effect=[111111, 222222]):
+            old = self.code()
+            LoginCode.objects.update(created=timezone.now() - timedelta(seconds=61))
+            new = self.code()
         self.assertEqual(self.login(old).status_code, 400)
         self.assertEqual(self.login(new).status_code, 200)
 
@@ -134,11 +138,12 @@ class MotherLoginTest(ApiTestCase):
         self.assertNotIn(code, str(LoginCode.objects.values()))
         token = self.login(code).data["token"]
         self.assertNotIn(token, str(MotherToken.objects.values()))
-        self.assertFalse(AuditEntry.objects.exclude(table__in=["mother", "health_facility", "health_worker"]).exists())
+        self.assertFalse(AuditEntry.objects.exclude(table__in=["mother", "health_facility", "health_worker", "accounts_user"]).exists())
+        self.assertNotIn(self.user.password, str(AuditEntry.objects.values()))
 
     def test_failed_message_is_logged_without_the_code(self):
         with override_settings(SMS_BACKEND="accounts.no_such_module.send"), self.assertLogs("accounts.sms", "ERROR") as log:
-            with patch("accounts.mother_login.secrets.randbelow", return_value=987654):
+            with patch("accounts.models.secrets.randbelow", return_value=987654):
                 self.assertEqual(self.ask().status_code, 202)
         self.assertNotIn("987654", "".join(log.output))
 

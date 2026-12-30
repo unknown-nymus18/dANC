@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "../api.js";
+import { loginCall } from "../api.js";
 import { Field, Form } from "../components/Form.jsx";
 import { useApp } from "../context.js";
 import { startStaffLogin } from "./LoginPage.jsx";
@@ -17,13 +17,13 @@ export default function NewPasswordPage() {
   }, [asked]);
 
   const requestCode = async () => {
-    const reply = await api("POST", "login/request-code", { body: { telephone } });
+    const reply = await loginCall("login/request-code", { telephone });
     app.notify(reply.detail);
     setAsked((times) => times + 1);
   };
   const save = async (form) => {
     const { code, password } = Object.fromEntries(new FormData(form));
-    startStaffLogin(await api("POST", "login/set-password", { body: { telephone, code, password } }));
+    startStaffLogin(await loginCall("login/set-password", { telephone, code, password }));
     app.notify("Password saved. You are logged in.");
     app.go("#/mothers");
   };

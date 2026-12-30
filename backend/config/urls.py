@@ -4,10 +4,11 @@ from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 from accounts.mother_login import CodeLoginView, MotherLogoutView, MotherMeView, RequestCodeView
 from accounts.staff import SetPasswordView, StaffCodeView
-from accounts.views import LoginView, LogoutView, admin_login
+from accounts.views import AdminLoginForm, LoginView, LogoutView, admin_login
 from antenatal.api.mother_book import MotherBookView
 
 admin.site.site_header = admin.site.site_title = "Digital Antenatal System"
+admin.site.login_form = AdminLoginForm
 # It shows the patients of every facility, so it is for administrators only
 admin.site.has_permission = lambda request: request.user.is_active and request.user.is_staff and request.user.is_superuser
 

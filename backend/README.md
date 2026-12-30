@@ -34,12 +34,12 @@ You need MySQL 8.0.16 or later. Create an empty database:
 CREATE DATABASE antenatal CHARACTER SET utf8mb4;
 ```
 
-Give the app its own MySQL user instead of `root`. The second grant is for the database that the tests make and remove:
+Give the app its own MySQL user instead of `root`. The second grant is for the databases that the tests make and remove:
 
 ```sql
 CREATE USER 'antenatal_app'@'localhost' IDENTIFIED BY 'a long password';
 GRANT ALL PRIVILEGES ON antenatal.* TO 'antenatal_app'@'localhost';
-GRANT ALL PRIVILEGES ON test_antenatal.* TO 'antenatal_app'@'localhost';
+GRANT ALL PRIVILEGES ON `test\_antenatal%`.* TO 'antenatal_app'@'localhost';
 ```
 
 Fill in the `DB_` lines in `.env` before you run `migrate`:
@@ -67,7 +67,9 @@ forgotten password works the same way. **Remove access** logs someone out at onc
 
 They can read, add and edit the patient records of their own facility. They cannot delete records, or change facilities,
 staff and reference lists. Someone who is **in charge** can also add and remove staff of their own facility. Only an administrator
-can change facilities and the other lists, or move a person to another facility, which also logs that person out.
+can change facilities and the other lists, change the phone number of someone who has a login, or move a person to another
+facility, which also logs that person out. Whoever holds the phone number can choose a new password, so changing it is
+as good as taking over the login.
 
 An administrator (`createsuperuser`) logs in with a username, and can never get in with a texted code. A forgotten one is
 changed with `python manage.py changepassword <username>`.
@@ -77,6 +79,17 @@ In the API these are `staff/`, `staff/<id>/remove-access/` and `staff/<id>/give-
 
 They sign visits, progress notes and nutrition counselling only as themselves. Leave `health_worker` out and the API
 fills it in. Someone who may edit the staff list can name any health worker, for example to copy in an old paper book.
+
+### How logins are protected
+
+- **One login at a time.** Logging in ends that person's login on any other computer. It ends by itself after 12 hours, and
+  the website ends it after 15 minutes without a touch (`IDLE_LIMIT` in `web/src/idle.js`).
+- **Wrong passwords.** After 10 in 15 minutes a login is locked until those 15 minutes are over. A texted code and a new
+  password open it at once.
+- **Codes.** A number can ask for 5 an hour and 20 a day. A second request within a minute sends no text.
+- **Strangers cannot use up someone's tries.** A browser that has logged in to an account before has its own count. The
+  login reply holds `device`: keep it, and send it along with the next login or request for a code. It logs nobody in.
+- The counts are in the server's memory, see `accounts/devices.py`. A restart empties them.
 
 ## Who sees which mother
 
@@ -119,9 +132,10 @@ Mothers have no username or password. They use the phone number on their record:
    `POST /api/mother/logout/` ends the login on that device.
 
 A code lasts 2 minutes, works once, and stops after 5 wrong tries. A new code replaces the old one, and a number can
-ask for 5 an hour. The token lasts 7 days (`DJANGO_MOTHER_TOKEN_DAYS`) and ends if her phone number is changed. It does
+ask for 5 an hour and 20 a day. The token lasts 7 days (`DJANGO_MOTHER_TOKEN_DAYS`) and ends if her phone number is changed. It does
 not open any staff endpoint, and gives no way to change the book. What she sees is listed in `antenatal/api/mother_book.py`:
 what the paper book holds, with HIV as 279 or 280, and the danger alerts in words for her (`antenatal/mother_dangers.py`).
+A progress note with `staff_only` is left out. She does read the other notes and remarks, and the forms say so.
 
 While developing, the code is printed in the terminal.
 
@@ -179,7 +193,8 @@ For another company, write a function `send(telephone, code)` and name it in `SM
 - What is unusual but possible is saved only with a reason: IPTp or deworming before 16 weeks, IPTp doses less than 4
   weeks apart, IPTp with a G6PD defect or co-trimoxazole, a skipped Td dose, a mother under 15 or over 50, and one with
   the name and date of birth of another. The reply is 400 with `cautions`. Send the record again with that list as
-  `confirmed_cautions` and with a `caution_reason`. Both go to the audit trail. The admin site does not ask.
+  `confirmed_cautions` and with a `caution_reason`. Both go to the audit trail. The admin site asks for a reason too, but only
+  warns about a skipped Td dose, after saving.
 - `python manage.py check_records` lists the saved records that do not follow these rules, mothers who belong to no
   facility, and staff without one. It changes nothing.
 - The limits are in `antenatal/limits.py`. **Have a clinician confirm them before real use.**
@@ -198,6 +213,8 @@ For another company, write a function `send(telephone, code)` and name it in `SM
 | `antenatal/admin.py` | The admin site |
 | `accounts/` | Staff logins, the mothers' login by text message, and the audit trail |
 | `accounts/access.py` | Who sees which mother, and the log of who opened her record |
+| `accounts/devices.py` | The limits on wrong passwords and texted codes |
+| `accounts/management/commands/backup.py` | The daily backup |
 
 ## Tests
 
@@ -207,7 +224,9 @@ python manage.py test
 
 ## Run it on a server
 
-Set `DJANGO_DEBUG=false` and fill in the rest of `.env`. Then:
+In `.env`, set `DJANGO_DEBUG=false`, `DJANGO_ALLOWED_HOSTS` to the website's name and `DJANGO_BEHIND_PROXY=true`. With debug on,
+error pages show patient data, so the app does not start with debug on and a public name. Build the website with
+`npm run build` in `web/`. Then start the app:
 
 ```bash
 python manage.py migrate
@@ -215,15 +234,57 @@ python manage.py collectstatic
 waitress-serve --listen=127.0.0.1:8000 --threads=8 --no-clear-untrusted-proxy-headers config.wsgi:application
 ```
 
-Put a proxy that handles https in front, set `DJANGO_BEHIND_PROXY=true`, and let only the proxy reach port 8000. The
-proxy must set `X-Forwarded-Proto` itself, and add the caller's address to `X-Forwarded-For`.
+[Caddy](https://caddyserver.com) goes in front, and gets the https certificate by itself. It needs a name that points to
+this computer, and ports 80 and 443 open. From `deploy/`, in PowerShell:
 
-Run one server process. Login attempts are counted in its memory, so each extra process would allow 10 more a minute.
+```powershell
+$env:DANC_ADDRESS = "antenatal.example.org"
+caddy run
+```
+
+Let nothing but Caddy reach port 8000. Another proxy works too, when it sets `X-Forwarded-Proto` itself and adds the
+caller's address to `X-Forwarded-For`.
+
+Run one server process. Wrong passwords and codes are counted in its memory, so each extra process would allow more.
+
+### Backups
+
+```bash
+python manage.py backup "D:\dANC backups"
+```
+
+This saves all records in one file, with date and time in its name, and keeps the newest 30 (`--keep`). The folder must exist
+already, so that a disk that is not plugged in gives an error. **The file holds patient data and is not encrypted.** Use a disk that
+is encrypted, for example with BitLocker, and that is kept away from the server.
+
+To run it every evening on Windows, once in PowerShell, with your own paths:
+
+```powershell
+$app = "C:\dANC\backend"
+$do = New-ScheduledTaskAction -Execute "$app\venv\Scripts\python.exe" -Argument "`"$app\manage.py`" backup `"D:\dANC backups`""
+$when = New-ScheduledTaskTrigger -Daily -At 20:00
+$also = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+Register-ScheduledTask -TaskName "dANC backup" -Action $do -Trigger $when -Settings $also
+```
+
+It also runs on battery, and later when the computer was off at that time, but only while you are logged in to Windows,
+unless you change that in Task Scheduler. Look in the folder now and then: a backup that fails tells nobody.
+
+To bring a backup back, use a **new, empty** database, because `flush` deletes everything in the one that `.env` names:
+
+```bash
+python manage.py migrate
+python manage.py flush
+python manage.py loaddata "D:\dANC backups\antenatal-2026-12-30-200000.json.gz"
+```
+
+Everyone has to log in again after that. Try it once before you need it.
 
 ## Audit trail
 
 Every added, changed or deleted antenatal record is written to **Audit entries** in the admin site, with the user, the
-time, and the old and new values. Nobody can edit entries there. They hold patient data, so only administrators see them.
+time, and the old and new values. So is every change of a login: who was added, put in charge, removed, or got another
+number. Filter **By table** on `accounts_user` to see these. That a password changed is written, but never what it is. Nobody can edit entries there. They hold patient data, so only administrators see them.
 Changes made with SQL, `QuerySet.update()` or `bulk_create()` are not recorded.
 
 ## Differences from the SQL design
@@ -240,4 +301,5 @@ Changes made with SQL, `QuerySet.update()` or `bulk_create()` are not recorded.
 ## Before real patients use it
 
 - Decide who looks at the access entries, and how often.
-- Set `DJANGO_DEBUG=false`, use https and MySQL or PostgreSQL, and set up backups.
+- Follow "Run it on a server" above: debug off, https, MySQL with a login of its own, and daily backups.
+- Find out what the Data Protection Act, 2012 (Act 843) asks of you, such as registering with the Data Protection Commission.

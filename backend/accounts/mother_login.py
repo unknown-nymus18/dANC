@@ -1,23 +1,21 @@
 """Login for mothers: a code sent to their phone, and no password. Staff log in through views.py."""
 
-import secrets
 from functools import partial
 
 from django.conf import settings
 from django.db import transaction
-from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers
-from rest_framework.exceptions import APIException, Throttled
+from rest_framework.exceptions import APIException
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
-from rest_framework.throttling import ScopedRateThrottle, SimpleRateThrottle
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from antenatal.models import Mother
 from antenatal.phones import is_phone, standard_phone
 
-from . import sms
+from . import devices, sms
 from .authentication import MotherTokenAuthentication
 from .models import LoginCode, MotherToken
 
@@ -25,19 +23,6 @@ from .models import LoginCode, MotherToken
 class SmsUnavailable(APIException):
     status_code = 503
     default_detail = "Login by text message is not set up on this server."
-
-
-class NumberThrottle(SimpleRateThrottle):
-    """Limits the codes for one number, known or not, from any address."""
-
-    scope = "code_per_number"
-
-    def __init__(self, telephone):
-        super().__init__()
-        self.telephone = telephone
-
-    def get_cache_key(self, request, view):
-        return self.cache_format % {"scope": self.scope, "ident": self.telephone}
 
 
 class TelephoneField(serializers.CharField):
@@ -50,11 +35,13 @@ class TelephoneField(serializers.CharField):
 
 class CodeRequest(serializers.Serializer):
     telephone = TelephoneField()
+    device = devices.DeviceField()
 
 
 class CodeLogin(serializers.Serializer):
     telephone = TelephoneField()
     code = serializers.RegexField(r"^[0-9]{6}$", error_messages={"invalid": "The code has 6 digits."})
+    device = devices.DeviceField()
 
 
 class MessageReply(serializers.Serializer):
@@ -71,6 +58,7 @@ class MotherLoginReply(serializers.Serializer):
     token = serializers.CharField()
     expires_at = serializers.DateTimeField()
     mother = MotherProfile()
+    device = serializers.CharField(help_text="Keep it, and send it with the next request for a code on this phone")
 
 
 class RequestCodeView(APIView):
@@ -88,24 +76,13 @@ class RequestCodeView(APIView):
         serializer = CodeRequest(data=request.data)
         serializer.is_valid(raise_exception=True)
         telephone = serializer.validated_data["telephone"]
-        throttle = NumberThrottle(telephone)
-        if not throttle.allow_request(request, self):
-            raise Throttled(throttle.wait())
-
         mother = Mother.objects.filter(telephone=telephone).first()
-        if mother:
-            code = f"{secrets.randbelow(1_000_000):06}"
-            LoginCode.objects.update_or_create(
-                mother=mother,
-                defaults={
-                    "telephone": telephone,
-                    "code_hash": LoginCode.hash(telephone, code),
-                    "created": timezone.now(),
-                    "wrong_tries": 0,
-                },
-            )
+        account = f"mother-{mother.pk}" if mother else f"no-mother-{telephone}"
+        devices.limit_codes(request, self, devices.count_for(account, serializer.validated_data.get("device")))
+        code = LoginCode.new_for(telephone, mother=mother) if mother else None
+        if code:
             transaction.on_commit(partial(sms.send_in_background, telephone, code))
-        return Response({"detail": "If this number is registered, a code is on its way."}, status=202)
+        return Response({"detail": "If this number is registered, a code is on its way. Wait a minute before you ask again."}, status=202)
 
 
 class CodeLoginView(APIView):
@@ -129,7 +106,8 @@ class CodeLoginView(APIView):
                 return Response({"detail": "This code is wrong or has expired."}, status=400)
             login.delete()  # a code works once
             token, key = MotherToken.make(login.mother)
-        reply = {"token": key, "expires_at": token.expires_at, "mother": login.mother}
+        device = devices.remember(f"mother-{login.mother_id}", serializer.validated_data.get("device"))
+        reply = {"token": key, "expires_at": token.expires_at, "mother": login.mother, "device": device}
         return Response(MotherLoginReply(reply).data)
 
 

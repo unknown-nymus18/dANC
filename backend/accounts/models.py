@@ -91,6 +91,7 @@ class TextedCode(models.Model):
     """The latest code texted to someone. Only a hash is kept, and a new code replaces the old one. Not a table."""
 
     MAX_WRONG_TRIES = 5
+    NEXT_AFTER = timedelta(minutes=1)
 
     telephone = models.CharField(max_length=30, help_text="The number it was sent to. Useless once theirs changes")
     code_hash = models.CharField(max_length=64)
@@ -107,6 +108,18 @@ class TextedCode(models.Model):
     @classmethod
     def hash(cls, telephone, code):
         return salted_hmac(f"accounts.{cls.__name__}", f"{telephone}:{code}", algorithm="sha256").hexdigest()
+
+    @classmethod
+    def new_for(cls, telephone, **owner):
+        """A new code for someone, or None when theirs was texted just now. Then a second text would only cost money,
+        and let a stranger spoil the code that its owner is typing."""
+        last = cls.objects.filter(telephone=telephone, **owner).first()
+        if last and last.wrong_tries < cls.MAX_WRONG_TRIES and timezone.now() < last.created + cls.NEXT_AFTER:
+            return None
+        code = f"{secrets.randbelow(1_000_000):06}"
+        new = {"telephone": telephone, "code_hash": cls.hash(telephone, code), "created": timezone.now(), "wrong_tries": 0}
+        cls.objects.update_or_create(**owner, defaults=new)
+        return code
 
     def accepts(self, code):
         """Check a code, and count it when it is wrong."""

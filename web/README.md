@@ -30,15 +30,15 @@ the form.
 Staff see the mothers of their own facility. **Mother from another facility**, on the page Mothers, opens one with her exact
 number and a reason. HIV results are covered until someone presses **Show**.
 
-The bar at the bottom lists every API call with what was sent and answered. Passwords, tokens and codes are hidden there.
-It shows patient data, also HIV results, and is emptied at logout. Take it out of `App.jsx` before real use.
+Someone on the staff is logged out after 15 minutes without a touch, with a warning in the last minute. Mothers stay logged
+in on their own phone. To see the calls to the backend while developing, use the browser's own tools (F12, Network).
 
 **Codes by text message**, for mothers and for staff who choose a password: when `MNOTIFY_API_KEY` is set in `backend/.env`, asking for a code sends a real, paid text.
 Leave it empty while testing, and the code is printed in the backend's terminal.
 
 The website passes `/api/` on to the backend, so `DJANGO_CORS_ORIGINS` can stay empty. For a backend at another address,
 set `BACKEND_URL`. This is for testing on this computer. For a real server, `npm.cmd run build` puts the finished website
-in `dist/`, and the server must pass `/api/` on to the backend itself.
+in `dist/`. `deploy/Caddyfile` serves it with https and passes `/api/` on. See "Run it on a server" in `backend/README.md`.
 
 | In `src/` | What it holds |
 | --- | --- |
@@ -57,4 +57,4 @@ in `dist/`, and the server must pass `/api/` on to the backend itself.
 | `components/ObstetricHistory.jsx`, `PreviousPregnancyForm.jsx` | The obstetric history of one pregnancy and its forms |
 | `components/ImportCare.jsx`, `Checklist.jsx`, `Counselling.jsx` | Importing earlier answers, the first-visit checklist and the counselling topics |
 | `components/OpenElsewhere.jsx`, `Private.jsx` | Opening a mother from another facility, and the cover on HIV results |
-| `components/ApiLog.jsx` | The list of API calls at the bottom |
+| `idle.js`, `components/IdleLogout.jsx` | Logging out someone who has walked away |

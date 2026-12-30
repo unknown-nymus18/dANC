@@ -20,7 +20,10 @@ export default function StaffPage() {
     title: "Add a health worker", path: "staff", start: { in_charge: false },
     note: "They choose their own password: on the login page, under \"First time here\", with a code that is texted to this number.",
   });
-  const edit = (person) => openRecordForm(app, { title: person.login === "none" ? "Give a login" : "Edit", path: "staff", id: person.id, record: person });
+  const edit = (person) => openRecordForm(app, { title: person.login === "none" ? "Give a login" : "Edit", path: "staff", id: person.id, record: person,
+    // Whoever gets the texts can take over the login, so the backend lets only administrators change the number
+    ...(!login?.seesEveryone && person.login !== "none" && { fixed: { telephone: person.telephone }, note: `Phone number: ${person.telephone || "none"}. Only an administrator can change it.` }),
+  });
   const change = async (person, action, done) => {
     await api("POST", `staff/${person.id}/${action}`);
     app.notify(done);
@@ -62,7 +65,7 @@ export default function StaffPage() {
       <p className="soft small">
         {login?.seesEveryone
           ? <>People see the mothers of their own facility. Is a facility missing from the form? <a href="#/lists/facilities">Add it to the list of facilities</a> first.</>
-          : "You see the staff of your own facility. Only an administrator can move someone to another one."}
+          : "You see the staff of your own facility. Only an administrator can change a phone number or move someone to another facility."}
       </p>
     </>
   );

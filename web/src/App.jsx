@@ -2,7 +2,7 @@ import { Component, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useSt
 import { api, login as currentLogin, setLogin } from "./api.js";
 import { AppContext, useApp, VisitContext } from "./context.js";
 import { Arrive } from "./place.jsx";
-import ApiLog from "./components/ApiLog.jsx";
+import IdleLogout from "./components/IdleLogout.jsx";
 import BookPage from "./pages/BookPage.jsx";
 import ListPage from "./pages/ListPage.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
@@ -92,7 +92,7 @@ export default function App() {
           </VisitContext>
         </Suspense>
       </main>
-      <ApiLog />
+      <IdleLogout />
       <Dialog dialog={dialog} onClose={app.closeDialog} />
       <Notice message={message} />
     </AppContext>

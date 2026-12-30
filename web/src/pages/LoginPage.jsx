@@ -1,4 +1,4 @@
-import { api, setLogin } from "../api.js";
+import { loginCall, setLogin } from "../api.js";
 import { Field, Form } from "../components/Form.jsx";
 import { useApp } from "../context.js";
 
@@ -14,7 +14,7 @@ export default function LoginPage() {
   const app = useApp();
   const logIn = async (form) => {
     const { username, password } = Object.fromEntries(new FormData(form));
-    startStaffLogin(await api("POST", "login", { body: { username, password } }));
+    startStaffLogin(await loginCall("login", { username, password }));
     app.go("#/mothers");
   };
   return (
